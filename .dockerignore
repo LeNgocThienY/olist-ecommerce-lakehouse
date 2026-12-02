@@ -1,0 +1,7 @@
+.git
+lakehouse
+spark-warehouse
+metastore_db
+**/__pycache__
+.venv
+venv

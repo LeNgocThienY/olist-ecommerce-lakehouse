@@ -1,0 +1,35 @@
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+
+  # Runs the initial load, generates two monthly batches, processes them
+  # incrementally and publishes the Gold marts to MongoDB.
+  pipeline:
+    build: .
+    command: ["sh", "scripts/demo.sh"]
+    environment:
+      MONGO_ENABLED: "true"
+      MONGO_URI: mongodb://mongo:27017/
+    volumes:
+      - ./lakehouse:/app/lakehouse
+      - ./data/incoming:/app/data/incoming
+    depends_on:
+      - mongo
+
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./lakehouse:/app/lakehouse:ro
+    depends_on:
+      pipeline:
+        condition: service_completed_successfully
+
+volumes:
+  mongo-data:

@@ -1,0 +1,27 @@
+# Local run: Delta tables are written under ./lakehouse
+app_name: global-ecommerce-lakehouse
+
+spark:
+  master: "local[*]"
+  shuffle_partitions: 8
+  driver_memory: 2g
+
+storage:
+  # Any Hadoop-compatible URI works, e.g. hdfs://localhost:9000/ecommerce or s3a://bucket/ecommerce
+  base_path: ./lakehouse
+
+catalog:
+  # Register Gold tables in the Hive metastore (needed for Spark Thrift Server / BI tools)
+  register_tables: false
+  database: ecommerce_gold
+
+quality:
+  # Stop the run when a Gold integrity check fails
+  fail_on_error: true
+  revenue_tolerance: 0.05
+  allowed_order_status: [Delivered, Returned, Processing, Cancelled]
+
+mongo:
+  enabled: false
+  uri: mongodb://localhost:27017/
+  database: GlobalEcommerceDB

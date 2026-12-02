@@ -1,0 +1,26 @@
+# Run against a local HDFS + Hive metastore (Thrift Server / Power BI serving)
+app_name: global-ecommerce-lakehouse
+
+spark:
+  master: "local[*]"
+  shuffle_partitions: 8
+  driver_memory: 4g
+  extra_conf:
+    spark.hadoop.fs.defaultFS: hdfs://localhost:9000
+
+storage:
+  base_path: hdfs://localhost:9000/ecommerce
+
+catalog:
+  register_tables: true
+  database: ecommerce_gold
+
+quality:
+  fail_on_error: true
+  revenue_tolerance: 0.05
+  allowed_order_status: [Delivered, Returned, Processing, Cancelled]
+
+mongo:
+  enabled: false
+  uri: mongodb://localhost:27017/
+  database: GlobalEcommerceDB
