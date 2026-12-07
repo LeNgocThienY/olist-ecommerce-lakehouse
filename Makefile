@@ -2,7 +2,7 @@ PYTHON ?= python
 CONFIG ?= config/local.yaml
 LAKEHOUSE = $(PYTHON) -m lakehouse --config $(CONFIG)
 
-.PHONY: install data test lint demo dashboard optimize clean
+.PHONY: install data test lint demo dashboard optimize benchmark clean
 
 install:
 	$(PYTHON) -m pip install -r requirements-dev.txt
@@ -27,5 +27,8 @@ dashboard:
 optimize:
 	$(LAKEHOUSE) optimize
 
+benchmark:          ## load all extracts in incremental and in full mode, compare rows written and time
+	$(PYTHON) scripts/benchmark.py
+
 clean:
-	rm -rf lakehouse spark-warehouse metastore_db derby.log
+	rm -rf lakehouse benchmark spark-warehouse metastore_db derby.log

@@ -9,6 +9,7 @@ venv/
 
 # Spark / Hive / Delta outputs
 /lakehouse/
+/benchmark/
 /spark-warehouse/
 metastore_db/
 derby.log
