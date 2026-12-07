@@ -34,5 +34,8 @@ jobs:
       - name: Unit and integration tests
         run: pytest
 
-      - name: End-to-end demo run
-        run: make demo
+      - name: End-to-end run on real data (history + 2 monthly extracts)
+        run: |
+          python scripts/prepare_olist.py
+          python -m lakehouse run --batch data/batches/2017_12 data/batches/2018_01 data/batches/2018_02
+          python -m lakehouse optimize

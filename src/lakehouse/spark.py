@@ -26,6 +26,10 @@ def build_spark(settings: Settings) -> SparkSession:
             "spark.sql.catalog.spark_catalog",
             "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
+        # MERGEs on small batches otherwise leave many small files behind, and every
+        # later read pays for listing and opening them
+        .config("spark.databricks.delta.optimizeWrite.enabled", "true")
+        .config("spark.databricks.delta.autoCompact.enabled", "true")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.ui.showConsoleProgress", "false")
         # Spark local mode binds to loopback; avoids BlockManager errors on some laptops

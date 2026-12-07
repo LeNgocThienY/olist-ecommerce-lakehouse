@@ -1,107 +1,159 @@
-"""Silver layer: typed, cleaned and enriched orders (one row per Order_ID)."""
+"""Silver layer: typed and standardised entities, one row per business key."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
-NUMERIC_COLUMNS = {
-    "Unit_Price": "double",
-    "Quantity": "int",
-    "Discount": "double",
-    "Revenue": "double",
-    "Cost": "double",
-    "Profit": "double",
-    "Profit_Margin_Percent": "double",
-    "Shipping_Cost": "double",
-    "Shipping_Days": "int",
+# Business key of each Silver table (MERGE condition and de-duplication key)
+KEYS = {
+    "orders": ["order_id"],
+    "order_items": ["order_id", "order_item_id"],
+    "customers": ["customer_id"],
+    "payments": ["order_id", "payment_sequential"],
+    "reviews": ["review_id", "order_id"],
+    "products": ["product_id"],
+    "sellers": ["seller_id"],
+    "category_translation": ["product_category_name"],
 }
 
-TEXT_COLUMNS = [
-    "Order_ID", "Customer_ID", "Customer_Gender", "Customer_Segment", "Region", "Country",
-    "Category", "Sub_Category", "Product_Name", "Shipping_Method", "Payment_Method",
-    "Order_Status",
-]  # fmt: skip
-
-SILVER_COLUMNS = [
-    "Order_ID", "Order_Date", "Year", "Month", "Quarter", "Season",
-    "Customer_ID", "Customer_Gender", "Customer_Segment", "Region", "Country",
-    "Category", "Sub_Category", "Product_Name", "Unit_Price", "Quantity", "Discount",
-    "Revenue", "Cost", "Profit", "Profit_Margin_Percent", "Shipping_Cost", "Shipping_Method",
-    "Shipping_Days", "Delivery_Level", "Payment_Method", "Order_Status", "Net_Profit",
-    "Is_Returned", "Is_Cancelled", "_batch_id", "_ingested_at",
-]  # fmt: skip
+META = ["_batch_id", "_ingested_at"]
 
 
-def _parse_date(column: str) -> F.Column:
-    # Source files have used both ISO and day-first formats
-    return F.coalesce(
-        F.to_date(F.col(column), "yyyy-MM-dd"),
-        F.to_date(F.col(column), "dd/MM/yyyy"),
+def _str(column: str) -> F.Column:
+    value = F.trim(F.col(column))
+    return F.when(value == "", None).otherwise(value)
+
+
+def _ts(column: str) -> F.Column:
+    return F.to_timestamp(_str(column), "yyyy-MM-dd HH:mm:ss")
+
+
+def _num(column: str, dtype: str) -> F.Column:
+    return _str(column).cast(dtype)
+
+
+def orders(df: DataFrame) -> DataFrame:
+    purchase = _ts("order_purchase_timestamp")
+    return df.select(
+        _str("order_id").alias("order_id"),
+        _str("customer_id").alias("customer_id"),
+        F.lower(_str("order_status")).alias("order_status"),
+        purchase.alias("purchase_ts"),
+        _ts("order_approved_at").alias("approved_ts"),
+        _ts("order_delivered_carrier_date").alias("carrier_ts"),
+        _ts("order_delivered_customer_date").alias("delivered_ts"),
+        F.to_date(_str("order_estimated_delivery_date")).alias("estimated_date"),
+        F.trunc(purchase, "month").alias("order_month"),
+        *META,
     )
 
 
-def _clean_number(column: str) -> F.Column:
-    # Remove thousands separators / spaces ("1,234.50" -> "1234.50")
-    return F.regexp_replace(F.trim(F.col(column)), "[,\\s]", "")
+def order_items(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("order_id").alias("order_id"),
+        _num("order_item_id", "int").alias("order_item_id"),
+        _str("product_id").alias("product_id"),
+        _str("seller_id").alias("seller_id"),
+        _ts("shipping_limit_date").alias("shipping_limit_ts"),
+        _num("price", "double").alias("price"),
+        _num("freight_value", "double").alias("freight_value"),
+        *META,
+    )
 
 
-def _season(month: F.Column) -> F.Column:
+def customers(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("customer_id").alias("customer_id"),
+        _str("customer_unique_id").alias("customer_unique_id"),
+        # Zip prefixes are codes, not numbers: keep leading zeros
+        F.lpad(_str("customer_zip_code_prefix"), 5, "0").alias("zip_prefix"),
+        F.initcap(_str("customer_city")).alias("city"),
+        F.upper(_str("customer_state")).alias("state"),
+        *META,
+    )
+
+
+def payments(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("order_id").alias("order_id"),
+        _num("payment_sequential", "int").alias("payment_sequential"),
+        F.lower(_str("payment_type")).alias("payment_type"),
+        _num("payment_installments", "int").alias("installments"),
+        _num("payment_value", "double").alias("payment_value"),
+        *META,
+    )
+
+
+def reviews(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("review_id").alias("review_id"),
+        _str("order_id").alias("order_id"),
+        _num("review_score", "int").alias("review_score"),
+        (_str("review_comment_message").isNotNull()).alias("has_comment"),
+        F.to_date(_ts("review_creation_date")).alias("review_date"),
+        _ts("review_answer_timestamp").alias("answer_ts"),
+        *META,
+    )
+
+
+def products(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("product_id").alias("product_id"),
+        _str("product_category_name").alias("category_pt"),
+        _num("product_photos_qty", "int").alias("photos_qty"),
+        _num("product_weight_g", "double").alias("weight_g"),
+        (
+            _num("product_length_cm", "double")
+            * _num("product_height_cm", "double")
+            * _num("product_width_cm", "double")
+        ).alias("volume_cm3"),
+        *META,
+    )
+
+
+def sellers(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("seller_id").alias("seller_id"),
+        F.lpad(_str("seller_zip_code_prefix"), 5, "0").alias("zip_prefix"),
+        F.initcap(_str("seller_city")).alias("city"),
+        F.upper(_str("seller_state")).alias("state"),
+        *META,
+    )
+
+
+def category_translation(df: DataFrame) -> DataFrame:
+    return df.select(
+        _str("product_category_name").alias("product_category_name"),
+        _str("product_category_name_english").alias("category_en"),
+        *META,
+    )
+
+
+TRANSFORMS: dict[str, Callable[[DataFrame], DataFrame]] = {
+    "orders": orders,
+    "order_items": order_items,
+    "customers": customers,
+    "payments": payments,
+    "reviews": reviews,
+    "products": products,
+    "sellers": sellers,
+    "category_translation": category_translation,
+}
+
+
+def transform(entity: str, bronze_batch: DataFrame) -> DataFrame:
+    """Type one Bronze batch and keep the last row per business key.
+
+    Rows are not filtered here: invalid rows are routed to quarantine by the quality step.
+    """
+    typed = TRANSFORMS[entity](bronze_batch)
+    last = Window.partitionBy(*KEYS[entity]).orderBy(F.col("_row").desc())
     return (
-        F.when(month.isin(12, 1, 2), "Winter")
-        .when(month.isin(3, 4, 5), "Spring")
-        .when(month.isin(6, 7, 8), "Summer")
-        .when(month.isNotNull(), "Fall")
-    )
-
-
-def transform(bronze_batch: DataFrame) -> DataFrame:
-    """Type, standardise and enrich one Bronze batch. Rows are not filtered here:
-    invalid rows are routed to quarantine by the quality step."""
-    df = bronze_batch
-
-    for column in TEXT_COLUMNS:
-        df = df.withColumn(column, F.trim(F.col(column)))
-    for column, dtype in NUMERIC_COLUMNS.items():
-        df = df.withColumn(column, _clean_number(column).cast(dtype))
-
-    df = df.withColumn("Order_Date", _parse_date("Order_Date"))
-
-    # Calendar attributes are always derived from Order_Date so they cannot disagree with it
-    df = (
-        df.withColumn("Year", F.year("Order_Date"))
-        .withColumn("Month", F.month("Order_Date"))
-        .withColumn("Quarter", F.concat(F.lit("Q"), F.quarter("Order_Date").cast("string")))
-        .withColumn("Season", _season(F.col("Month")))
-    )
-
-    df = df.withColumn(
-        "Profit_Margin_Percent",
-        F.coalesce(
-            F.col("Profit_Margin_Percent"),
-            F.when(F.col("Revenue") != 0, F.round(F.col("Profit") / F.col("Revenue") * 100, 2)),
-        ),
-    )
-
-    df = (
-        df.withColumn("Net_Profit", F.round(F.col("Profit") - F.col("Shipping_Cost"), 2))
-        .withColumn("Is_Returned", (F.col("Order_Status") == "Returned").cast("int"))
-        .withColumn("Is_Cancelled", (F.col("Order_Status") == "Cancelled").cast("int"))
-        .withColumn(
-            "Delivery_Level",
-            F.when(F.col("Shipping_Days") <= 3, "Fast")
-            .when(F.col("Shipping_Days") <= 7, "Normal")
-            .when(F.col("Shipping_Days").isNotNull(), "Slow"),
-        )
-    )
-
-    # A batch may contain several versions of the same order: keep the last one in the file
-    latest = Window.partitionBy("Order_ID").orderBy(F.col("_row").desc())
-    df = (
-        df.withColumn("_row", F.monotonically_increasing_id())
-        .withColumn("_rank", F.row_number().over(latest))
-        .where(F.col("_rank") == 1)
+        typed.withColumn("_row", F.monotonically_increasing_id())
+        .withColumn("_rank", F.row_number().over(last))
+        .where("_rank = 1")
         .drop("_row", "_rank")
     )
-
-    return df.select(*SILVER_COLUMNS)

@@ -16,11 +16,12 @@ log = logging.getLogger(__name__)
 # Collection name -> (Gold table, fields used as the document key)
 COLLECTIONS = {
     "overview": ("mart_overview", []),
-    "monthly_sales": ("mart_monthly_sales", ["Year", "Month"]),
-    "sales_by_country": ("mart_sales_by_country", ["Region", "Country"]),
-    "sales_by_category": ("mart_sales_by_category", ["Category", "Sub_Category"]),
-    "top_products": ("mart_top_products", ["Product_Name"]),
-    "rfm_customers": ("mart_rfm_customers", ["Customer_ID"]),
+    "monthly_sales": ("mart_monthly_sales", ["order_month"]),
+    "state_monthly": ("mart_state_monthly", ["order_month", "state"]),
+    "category_monthly": ("mart_category_monthly", ["order_month", "category"]),
+    "seller_performance": ("mart_seller_performance", ["seller_id"]),
+    "delivery_vs_review": ("mart_delivery_vs_review", ["delivery_bucket"]),
+    "rfm_customers": ("mart_rfm_customers", ["customer_unique_id"]),
     "rfm_segments": ("mart_rfm_segments", ["rfm_segment"]),
     "cohort_retention": ("mart_cohort_retention", ["cohort_month", "months_since_first"]),
 }

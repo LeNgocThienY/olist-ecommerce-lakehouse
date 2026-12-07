@@ -1,38 +1,50 @@
-"""End-to-end batch run: Bronze -> Silver (MERGE) -> Gold (dims, fact, marts) -> checks."""
+"""One batch run: Bronze -> Silver (quality + MERGE) -> Gold (dims, facts, marts) -> checks."""
 
 from __future__ import annotations
 
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import reduce
 from pathlib import Path
 
 from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
 from lakehouse import bronze, delta_io, quality, silver
 from lakehouse.config import Settings
 from lakehouse.gold.dimensions import refresh_dimensions
-from lakehouse.gold.facts import merge_fact_sales
+from lakehouse.gold.facts import merge_facts
 from lakehouse.gold.marts import refresh_marts
 
 log = logging.getLogger(__name__)
+
+# Reference data first, so the facts of the same batch can resolve their keys
+SILVER_ORDER = [
+    "category_translation", "products", "sellers", "customers", "orders", "order_items",
+    "payments", "reviews",
+]  # fmt: skip
 
 RUNS_SCHEMA = T.StructType(
     [
         T.StructField("run_id", T.StringType()),
         T.StructField("batch_id", T.StringType()),
         T.StructField("mode", T.StringType()),
-        T.StructField("input_path", T.StringType()),
         T.StructField("status", T.StringType()),
-        T.StructField("bronze_rows", T.LongType()),
-        T.StructField("valid_rows", T.LongType()),
-        T.StructField("quarantined_rows", T.LongType()),
-        T.StructField("silver_rows_after", T.LongType()),
-        T.StructField("started_at", T.TimestampType()),
+        T.StructField("rows_landed", T.LongType()),
+        T.StructField("rows_merged", T.LongType()),
+        T.StructField("rows_quarantined", T.LongType()),
+        T.StructField("orders_affected", T.LongType()),
+        T.StructField("months_affected", T.LongType()),
+        T.StructField("bronze_seconds", T.DoubleType()),
+        T.StructField("silver_seconds", T.DoubleType()),
+        T.StructField("gold_seconds", T.DoubleType()),
+        T.StructField("checks_seconds", T.DoubleType()),
         T.StructField("duration_seconds", T.DoubleType()),
+        T.StructField("started_at", T.TimestampType()),
         T.StructField("error", T.StringType()),
     ]
 )
@@ -43,14 +55,12 @@ class RunResult:
     run_id: str
     batch_id: str
     mode: str
-    bronze_rows: int = 0
-    valid_rows: int = 0
-    quarantined_rows: int = 0
-    silver_rows_after: int = 0
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    rows_landed: int = 0
+    rows_merged: int = 0
+    rows_quarantined: int = 0
+    orders_affected: int = 0
+    months_affected: int = 0
+    stage_seconds: dict = field(default_factory=dict)
 
 
 def already_processed(spark: SparkSession, settings: Settings, batch_id: str) -> bool:
@@ -58,74 +68,112 @@ def already_processed(spark: SparkSession, settings: Settings, batch_id: str) ->
     if not delta_io.exists(spark, path):
         return False
     runs = delta_io.read(spark, path)
-    return runs.where((runs.batch_id == batch_id) & (runs.status == "SUCCESS")).limit(1).count() > 0
+    done = runs.where((runs.batch_id == batch_id) & (runs.status == "SUCCESS"))
+    return done.limit(1).count() > 0
 
 
 def run_batch(
     spark: SparkSession,
     settings: Settings,
-    input_path: str,
+    batch_dir: str,
     batch_id: str | None = None,
     force: bool = False,
 ) -> RunResult | None:
-    """Process one source file. Batches are idempotent: a batch that already
-    succeeded is skipped unless force=True."""
-    batch_id = batch_id or Path(input_path).stem
+    """Process one batch folder. A batch that already succeeded is skipped unless force=True."""
+    batch_id = batch_id or Path(batch_dir).name
     if not force and already_processed(spark, settings, batch_id):
-        log.info("Batch %s was already processed, skipping (use --force to reprocess)", batch_id)
+        log.info("Batch %s already processed, skipping (use --force to reprocess)", batch_id)
         return None
+
     initial = not delta_io.exists(spark, settings.path("silver_orders"))
-    result = RunResult(run_id=uuid.uuid4().hex[:12], batch_id=batch_id,
-                       mode="initial" if initial else "incremental")  # fmt: skip
-    started, clock = _utcnow(), time.perf_counter()
+    full = initial or settings.gold_mode == "full"
+    result = RunResult(
+        run_id=uuid.uuid4().hex[:12],
+        batch_id=batch_id,
+        mode="initial" if initial else ("full" if full else "incremental"),
+    )
+    started, clock = datetime.now(timezone.utc).replace(tzinfo=None), time.perf_counter()
     log.info("Run %s | batch=%s | mode=%s", result.run_id, batch_id, result.mode)
 
+    def stage(name, t0):
+        result.stage_seconds[name] = round(time.perf_counter() - t0, 2)
+        log.info("%s done in %.1fs", name.capitalize(), result.stage_seconds[name])
+
     try:
-        # Bronze: append the raw file
-        landed = bronze.ingest(spark, settings, input_path, batch_id)
-        result.bronze_rows = landed.count()
-        log.info("Bronze: %d rows landed", result.bronze_rows)
+        t0 = time.perf_counter()
+        landed = bronze.ingest(spark, settings, batch_dir, batch_id)
+        result.rows_landed = sum(df.count() for df in landed.values())
+        stage("bronze", t0)
 
-        # Silver: type, validate, quarantine bad rows, MERGE good rows on Order_ID
-        typed = silver.transform(landed)
-        valid, invalid, counts = quality.split_valid_invalid(typed, quality.silver_rules(settings))
-        result.valid_rows = valid.count()
-        result.quarantined_rows = counts["_total"] - result.valid_rows
-        if result.quarantined_rows:
-            delta_io.append(invalid, settings.path("silver_quarantine"))
-        quality.record_results(
-            spark, settings, result.run_id, batch_id, "silver",
-            [(name, n, counts["_total"]) for name, n in counts.items() if name != "_total"],
-        )  # fmt: skip
-        log.info("Silver: %d valid, %d quarantined", result.valid_rows, result.quarantined_rows)
+        t0 = time.perf_counter()
+        valid_batch, checks = {}, []
+        for entity in [e for e in SILVER_ORDER if e in landed]:
+            typed = silver.transform(entity, landed[entity])
+            valid, invalid, results = quality.split_valid_invalid(entity, typed)
+            valid = valid.cache()
+            merged = valid.count()
+            quarantined = results[0].total - merged
+            result.rows_merged += merged
+            result.rows_quarantined += quarantined
+            if quarantined:
+                delta_io.append(invalid, settings.path("quarantine"))
+            delta_io.upsert(spark, valid, settings.path(f"silver_{entity}"), silver.KEYS[entity])
+            valid_batch[entity] = valid
+            checks += results
+        _ensure_silver_tables(spark, settings)
+        quality.record_results(spark, settings, result.run_id, batch_id, "silver", checks)
+        stage("silver", t0)
 
-        delta_io.upsert(spark, valid, settings.path("silver_orders"), keys=["Order_ID"])
-        silver_all = delta_io.read(spark, settings.path("silver_orders")).cache()
-        result.silver_rows_after = silver_all.count()
+        t0 = time.perf_counter()
+        touched = [
+            valid_batch[e].select("order_id")
+            for e in ("orders", "order_items", "payments", "reviews")
+            if e in valid_batch
+        ]
+        affected = reduce(lambda a, b: a.union(b), touched).distinct().cache()
+        result.orders_affected = affected.count()
 
-        # Gold: dimensions (SCD2 customer), fact MERGE, marts
-        refresh_dimensions(spark, settings, silver_all, valid, initial=initial)
-        merge_fact_sales(spark, settings, valid)
-        marts = refresh_marts(spark, settings, silver_all)
-        log.info("Gold: star schema + %d marts refreshed", len(marts))
+        refresh_dimensions(spark, settings, valid_batch, full=full)
+        months = merge_facts(spark, settings, None if full else affected)
+        result.months_affected = len(months)
+        refresh_marts(spark, settings, None if full else months)
+        stage("gold", t0)
 
-        checks = quality.gold_checks(spark, settings)
-        quality.record_results(spark, settings, result.run_id, batch_id, "gold", checks)
-        quality.raise_on_failures(checks, settings)
+        t0 = time.perf_counter()
+        gold = quality.gold_checks(spark, settings)
+        quality.record_results(spark, settings, result.run_id, batch_id, "gold", gold)
+        stage("checks", t0)
+        quality.raise_on_failures(gold, settings)
 
-        _log_run(spark, settings, result, input_path, "SUCCESS", started, clock)
-        silver_all.unpersist()
+        _log_run(spark, settings, result, "SUCCESS", started, clock)
+        for df in [*valid_batch.values(), affected]:
+            df.unpersist()
         return result
     except Exception as exc:
-        _log_run(spark, settings, result, input_path, "FAILED", started, clock, str(exc)[:1000])
+        _log_run(spark, settings, result, "FAILED", started, clock, str(exc)[:1000])
         raise
 
 
-def _log_run(spark, settings, result, input_path, status, started, clock, error=None) -> None:
+def _ensure_silver_tables(spark: SparkSession, settings: Settings) -> None:
+    """Create empty Silver tables for entities no batch has delivered yet (e.g. no reviews)."""
+    for entity in SILVER_ORDER:
+        path = settings.path(f"silver_{entity}")
+        if not delta_io.exists(spark, path):
+            empty = spark.createDataFrame([], bronze.schema(entity))
+            empty = empty.withColumn("_batch_id", F.lit(None).cast("string")).withColumn(
+                "_ingested_at", F.lit(None).cast("timestamp")
+            )
+            delta_io.overwrite(silver.transform(entity, empty), path)
+
+
+def _log_run(spark, settings, result, status, started, clock, error=None) -> None:
+    s = result.stage_seconds
+    duration = round(time.perf_counter() - clock, 2)
     row = (
-        result.run_id, result.batch_id, result.mode, str(input_path), status,
-        result.bronze_rows, result.valid_rows, result.quarantined_rows,
-        result.silver_rows_after, started, round(time.perf_counter() - clock, 2), error,
+        result.run_id, result.batch_id, result.mode, status, result.rows_landed,
+        result.rows_merged, result.rows_quarantined, result.orders_affected,
+        result.months_affected, s.get("bronze"), s.get("silver"), s.get("gold"),
+        s.get("checks"), duration, started, error,
     )  # fmt: skip
     delta_io.append(spark.createDataFrame([row], RUNS_SCHEMA), settings.path("pipeline_runs"))
-    log.info("Run %s finished: %s in %.1fs", result.run_id, status, row[10])
+    log.info("Run %s finished: %s in %.1fs", result.run_id, status, duration)

@@ -1,4 +1,4 @@
-"""Command line entry point: `python -m lakehouse.cli <command>`."""
+"""Command line entry point: `python -m lakehouse <command>`."""
 
 from __future__ import annotations
 
@@ -28,16 +28,17 @@ def cmd_run(args, settings) -> None:
     if args.full_refresh and "://" not in settings.base_path:
         shutil.rmtree(settings.base_path, ignore_errors=True)
     spark = build_spark(settings)
-    for path in args.input:
-        batch_id = args.batch_id if len(args.input) == 1 else None
-        result = run_batch(spark, settings, path, batch_id, force=args.force)
+    for batch_dir in args.batch:
+        result = run_batch(spark, settings, batch_dir, force=args.force)
         if result is None:
-            print(f"skipped {path}: batch already processed")
+            print(f"skipped {batch_dir}: batch already processed")
             continue
+        s = result.stage_seconds
         print(
-            f"[{result.mode}] {result.batch_id}: {result.bronze_rows} landed, "
-            f"{result.valid_rows} merged, {result.quarantined_rows} quarantined, "
-            f"silver now {result.silver_rows_after} orders"
+            f"[{result.mode}] {result.batch_id}: {result.rows_landed} rows landed, "
+            f"{result.rows_merged} merged, {result.rows_quarantined} quarantined | "
+            f"{result.orders_affected} orders in {result.months_affected} months | "
+            f"bronze {s['bronze']}s silver {s['silver']}s gold {s['gold']}s checks {s['checks']}s"
         )
     if settings.mongo_enabled:
         from lakehouse.mongo_export import export
@@ -62,18 +63,32 @@ def cmd_time_travel(args, settings) -> None:
     path = settings.path(args.table)
     old = spark.read.format("delta").option("versionAsOf", args.version).load(path)
     new = delta_io.read(spark, path)
-    print(f"{args.table}: version {args.version} has {old.count()} rows, latest has {new.count()}")
-    if "Order_ID" in new.columns:
-        added = new.join(old, "Order_ID", "left_anti").count()
-        print(f"Rows added since version {args.version}: {added}")
-    if "Order_Status" in new.columns:
-        updated = (
+    print(f"{args.table}: version {args.version} has {old.count()} rows, latest {new.count()}")
+    if "order_id" in new.columns and "order_status" in new.columns:
+        changed = (
             new.alias("n")
-            .join(old.alias("o"), "Order_ID")
-            .where("n.Order_Status <> o.Order_Status")
+            .join(old.alias("o"), "order_id")
+            .where("n.order_status <> o.order_status")
+            .groupBy("o.order_status", "n.order_status")
             .count()
+            .orderBy("count", ascending=False)
         )
-        print(f"Orders whose status changed since version {args.version}: {updated}")
+        print(f"Orders whose status changed since version {args.version}:")
+        changed.show(truncate=False)
+    spark.stop()
+
+
+def cmd_optimize(args, settings) -> None:
+    """Compact small files of the facts (and Z-order them) and clean up old files."""
+    spark = build_spark(settings)
+    for table, zorder in [("fact_orders", "customer_key"), ("fact_order_items", "product_key")]:
+        path = settings.path(table)
+        before = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["numFiles"]
+        spark.sql(f"OPTIMIZE delta.`{path}` ZORDER BY ({zorder})")
+        after = spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["numFiles"]
+        print(f"{table}: {before} files -> {after} files (Z-ordered by {zorder})")
+        if args.vacuum:
+            spark.sql(f"VACUUM delta.`{path}` RETAIN {args.retain_hours} HOURS")
     spark.stop()
 
 
@@ -86,7 +101,7 @@ def cmd_export_mongo(args, settings) -> None:
 
 
 def cmd_warmup(args, settings) -> None:
-    """Start Spark once so the Delta jars are downloaded (used in the Docker build)."""
+    """Start Spark once so the Delta jars are downloaded (used in Docker builds)."""
     spark = build_spark(settings)
     print("Spark", spark.version, "ready")
     spark.stop()
@@ -97,16 +112,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", help="YAML config (default: config/local.yaml)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run = sub.add_parser("run", help="process one or more source CSV files, in order")
-    run.add_argument("--input", nargs="+", required=True)
-    run.add_argument("--batch-id")
+    run = sub.add_parser("run", help="process one or more batch folders, in order")
+    run.add_argument("--batch", nargs="+", required=True, help="e.g. data/batches/2018_01")
     run.add_argument("--full-refresh", action="store_true", help="delete local tables first")
     run.add_argument("--force", action="store_true", help="reprocess an already loaded batch")
     run.set_defaults(func=cmd_run)
 
-    tables = sorted(TABLES)
+    known = ", ".join(sorted(TABLES))
     history = sub.add_parser("history", help="show the Delta transaction log of a table")
-    history.add_argument("--table", default="silver_orders", help=f"one of {tables} or a mart")
+    history.add_argument("--table", default="silver_orders", help=f"{known} or a Gold table")
     history.add_argument("--limit", type=int, default=20)
     history.set_defaults(func=cmd_history)
 
@@ -114,6 +128,11 @@ def main(argv: list[str] | None = None) -> None:
     travel.add_argument("--table", default="silver_orders")
     travel.add_argument("--version", type=int, default=0)
     travel.set_defaults(func=cmd_time_travel)
+
+    optimize = sub.add_parser("optimize", help="OPTIMIZE / Z-ORDER the fact tables")
+    optimize.add_argument("--vacuum", action="store_true")
+    optimize.add_argument("--retain-hours", type=int, default=168)
+    optimize.set_defaults(func=cmd_optimize)
 
     sub.add_parser("export-mongo", help="publish Gold marts to MongoDB").set_defaults(
         func=cmd_export_mongo
@@ -124,9 +143,9 @@ def main(argv: list[str] | None = None) -> None:
     _setup_logging()
     settings = load_settings(args.config)
     if args.command == "run":
-        missing = [p for p in args.input if "://" not in p and not Path(p).exists()]
+        missing = [b for b in args.batch if "://" not in b and not Path(b).is_dir()]
         if missing:
-            sys.exit(f"Input not found: {', '.join(missing)}")
+            sys.exit(f"Batch folder not found: {', '.join(missing)}")
     args.func(args, settings)
 
 

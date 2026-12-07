@@ -20,12 +20,18 @@ def read(spark: SparkSession, path: str) -> DataFrame:
     return spark.read.format("delta").load(path)
 
 
-def overwrite(df: DataFrame, path: str) -> None:
-    (df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(path))
+def overwrite(df: DataFrame, path: str, files: int | None = None) -> None:
+    """Replace the table. files=N coalesces small tables (marts, dims) into N files."""
+    if files:
+        df = df.coalesce(files)
+    df.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(path)
 
 
-def append(df: DataFrame, path: str) -> None:
-    df.write.format("delta").mode("append").save(path)
+def append(df: DataFrame, path: str, partition_by: str | None = None) -> None:
+    writer = df.write.format("delta").mode("append")
+    if partition_by:
+        writer = writer.partitionBy(partition_by)
+    writer.save(path)
 
 
 def upsert(spark: SparkSession, df: DataFrame, path: str, keys: list[str]) -> None:

@@ -6,8 +6,7 @@ services:
     volumes:
       - mongo-data:/data/db
 
-  # Runs the initial load, generates two monthly batches, processes them
-  # incrementally and publishes the Gold marts to MongoDB.
+  # Default demo: download Olist, replay every monthly extract, publish marts to MongoDB
   pipeline:
     build: .
     command: ["sh", "scripts/demo.sh"]
@@ -16,7 +15,7 @@ services:
       MONGO_URI: mongodb://mongo:27017/
     volumes:
       - ./lakehouse:/app/lakehouse
-      - ./data/incoming:/app/data/incoming
+      - ./data:/app/data
     depends_on:
       - mongo
 

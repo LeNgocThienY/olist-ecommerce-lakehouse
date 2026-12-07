@@ -14,8 +14,9 @@ metastore_db/
 derby.log
 *.crc
 
-# Generated batches
-data/incoming/*.csv
+# Downloaded / generated data (scripts/prepare_olist.py)
+data/raw/olist/
+data/batches/
 
 # IDE / OS
 .idea/

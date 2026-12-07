@@ -1,11 +1,10 @@
 #!/usr/bin/env sh
-# Full demo: initial load -> two generated monthly batches -> incremental load.
+# Full demo: download Olist, cut it into monthly extracts, load them in order.
 set -e
 PYTHON="${PYTHON:-python}"
 
-$PYTHON -m lakehouse run --full-refresh --input data/raw/EcommerceSalesDataset.csv
-$PYTHON scripts/generate_batch.py --month 2025-01
-$PYTHON scripts/generate_batch.py --month 2025-02
-$PYTHON -m lakehouse run --input data/incoming/orders_2025_01.csv data/incoming/orders_2025_02.csv
-$PYTHON -m lakehouse history --table silver_orders
+[ -d data/batches/2017_12 ] || $PYTHON scripts/prepare_olist.py
+$PYTHON -m lakehouse run --full-refresh --batch $(ls -d data/batches/*/ | sort)
+$PYTHON -m lakehouse optimize
+$PYTHON -m lakehouse history --table fact_orders --limit 5
 $PYTHON -m lakehouse time-travel --table silver_orders --version 0

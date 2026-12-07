@@ -1,50 +1,60 @@
-from datetime import date
+from datetime import date, datetime
 
-from helpers import bronze_df, order
+from helpers import bronze_df, customer, order, payment
 
 from lakehouse import quality, silver
 
 
-def test_transform_parses_both_date_formats_and_derives_columns(spark):
-    rows = [order("A", "2024-03-05"), order("B", "05/03/2024", status="Returned")]
-    out = {r.Order_ID: r for r in silver.transform(bronze_df(spark, rows)).collect()}
+def test_orders_are_typed_and_keyed_by_month(spark):
+    rows = [order("O1", "C1", purchase="2018-03-05 08:30:00", status="DELIVERED")]
+    out = silver.transform("orders", bronze_df(spark, "orders", rows)).first()
 
-    assert out["A"].Order_Date == date(2024, 3, 5)
-    assert out["B"].Order_Date == date(2024, 3, 5)
-    assert out["A"].Season == "Spring" and out["A"].Quarter == "Q1" and out["A"].Month == 3
-    assert out["B"].Is_Returned == 1 and out["A"].Is_Returned == 0
-    assert out["A"].Delivery_Level == "Normal"
-    assert out["A"].Net_Profit == round(60.0 - 5.0, 2)
+    assert out.purchase_ts == datetime(2018, 3, 5, 8, 30)
+    assert out.order_status == "delivered"
+    assert out.order_month == date(2018, 3, 1)
+    assert out.estimated_date == date(2018, 1, 25)
 
 
-def test_transform_keeps_last_version_of_duplicated_order(spark):
-    rows = [order("A", "2024-01-01", status="Processing"), order("A", "2024-01-01")]
-    out = silver.transform(bronze_df(spark, rows)).collect()
-    assert len(out) == 1 and out[0].Order_Status == "Delivered"
+def test_zip_prefix_keeps_leading_zeros(spark):
+    rows = [customer("C1", "U1", zip_prefix="1001", city="SAO PAULO", state="sp")]
+    out = silver.transform("customers", bronze_df(spark, "customers", rows)).first()
+    assert (out.zip_prefix, out.city, out.state) == ("01001", "Sao Paulo", "SP")
 
 
-def test_thousands_separator_is_cleaned(spark):
-    row = order("A", "2024-01-01", price=1500, qty=1)
-    row["Unit_Price"], row["Revenue"] = "1,500.00", "1,500.00"
-    out = silver.transform(bronze_df(spark, [row])).first()
-    assert out.Unit_Price == 1500.0 and out.Revenue == 1500.0
+def test_last_row_wins_for_duplicated_key(spark):
+    rows = [order("O1", "C1", status="shipped"), order("O1", "C1", status="delivered")]
+    out = silver.transform("orders", bronze_df(spark, "orders", rows)).collect()
+    assert len(out) == 1 and out[0].order_status == "delivered"
 
 
-def test_quality_rules_quarantine_bad_rows_with_reasons(spark, settings):
+def test_errors_are_quarantined_and_warnings_only_counted(spark):
     rows = [
-        order("GOOD", "2024-01-01"),
-        order("NEG", "2024-01-01", qty=-1),
-        order("DATE", "not-a-date"),
-        order("STATUS", "2024-01-01", status="Lost"),
-        order("REV", "2024-01-01", Revenue="9999"),
+        order("GOOD", "C1"),
+        order("NO_CUSTOMER", None),
+        order("BAD_STATUS", "C1", status="lost"),
+        order("NO_DATE", "C1", purchase="not a date"),
+        order("DELIVERED_NO_DATE", "C1", status="delivered", delivered=""),
     ]
-    typed = silver.transform(bronze_df(spark, rows))
-    valid, invalid, counts = quality.split_valid_invalid(typed, quality.silver_rules(settings))
+    rows[-1]["order_delivered_customer_date"] = None
+    typed = silver.transform("orders", bronze_df(spark, "orders", rows))
+    valid, invalid, results = quality.split_valid_invalid("orders", typed)
 
-    assert [r.Order_ID for r in valid.collect()] == ["GOOD"]
-    reasons = {r.Order_ID: set(r._dq_failures) for r in invalid.collect()}
-    assert "quantity_positive" in reasons["NEG"]
-    assert reasons["DATE"] == {"order_date_valid"}
-    assert reasons["STATUS"] == {"order_status_allowed"}
-    assert reasons["REV"] == {"revenue_consistent"}
-    assert counts["_total"] == 5 and counts["order_status_allowed"] == 1
+    assert sorted(r.order_id for r in valid.collect()) == ["DELIVERED_NO_DATE", "GOOD"]
+    reasons = {r.record_key: r.failed_rules for r in invalid.collect()}
+    assert reasons == {
+        "NO_CUSTOMER": ["keys_not_null"],
+        "BAD_STATUS": ["status_allowed"],
+        "NO_DATE": ["purchase_ts_valid"],
+    }
+    by_name = {r.name: r for r in results}
+    assert by_name["delivered_has_delivery_date"].severity == "warn"
+    assert by_name["delivered_has_delivery_date"].failed == 1
+    assert by_name["status_allowed"].failed == 1 and by_name["status_allowed"].total == 5
+
+
+def test_payment_warnings_do_not_drop_rows(spark):
+    rows = [payment("O1", installments=0), payment("O2", kind="not_defined")]
+    typed = silver.transform("payments", bronze_df(spark, "payments", rows))
+    valid, invalid, results = quality.split_valid_invalid("payments", typed)
+    assert valid.count() == 2 and invalid.count() == 0
+    assert {r.name: r.failed for r in results}["installments_positive"] == 1
