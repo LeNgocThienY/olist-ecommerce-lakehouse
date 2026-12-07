@@ -15,8 +15,8 @@ test:
 	$(PYTHON) -m pytest
 
 lint:
-	ruff check src tests scripts dashboard
-	ruff format --check src tests scripts dashboard
+	ruff check src tests scripts dashboard airflow
+	ruff format --check src tests scripts dashboard airflow
 
 demo:               ## load every monthly extract in order
 	PYTHON=$(PYTHON) sh scripts/demo.sh

@@ -28,8 +28,8 @@ jobs:
 
       - name: Lint
         run: |
-          ruff check src tests scripts dashboard
-          ruff format --check src tests scripts dashboard
+          ruff check src tests scripts dashboard airflow
+          ruff format --check src tests scripts dashboard airflow
 
       - name: Unit and integration tests
         run: pytest
