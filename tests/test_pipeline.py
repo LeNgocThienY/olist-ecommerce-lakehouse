@@ -78,6 +78,13 @@ def test_initial_then_incremental_run(spark, settings, tmp_path):
 
     assert run_batch(spark, settings, update) is None  # idempotent: skipped
 
+    # --force reprocesses the batch without duplicating Bronze or quarantined rows
+    bronze_rows = read("bronze_orders").count()
+    assert run_batch(spark, settings, update, force=True).rows_quarantined == 1
+    assert read("bronze_orders").count() == bronze_rows
+    assert read("quarantine").count() == 1
+    assert read("fact_orders").count() == 3
+
 
 def test_incremental_gold_equals_full_rebuild(spark, settings, tmp_path):
     initial, update = _batches(tmp_path)

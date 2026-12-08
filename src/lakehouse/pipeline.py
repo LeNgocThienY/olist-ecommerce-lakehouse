@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from functools import reduce
 from pathlib import Path
 
+from delta.tables import DeltaTable
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
@@ -101,6 +102,8 @@ def run_batch(
 
     try:
         t0 = time.perf_counter()
+        if force:
+            _drop_quarantine(spark, settings, batch_id)
         landed = bronze.ingest(spark, settings, batch_dir, batch_id)
         result.rows_landed = sum(df.count() for df in landed.values())
         stage("bronze", t0)
@@ -152,6 +155,13 @@ def run_batch(
     except Exception as exc:
         _log_run(spark, settings, result, "FAILED", started, clock, str(exc)[:1000])
         raise
+
+
+def _drop_quarantine(spark: SparkSession, settings: Settings, batch_id: str) -> None:
+    """Remove the rows a previous run of this batch quarantined, so a re-run does not repeat them."""
+    path = settings.path("quarantine")
+    if delta_io.exists(spark, path):
+        DeltaTable.forPath(spark, path).delete(F.col("_batch_id") == batch_id)
 
 
 def _ensure_silver_tables(spark: SparkSession, settings: Settings) -> None:

@@ -82,7 +82,11 @@ def ingest(
             .withColumn("_ingested_at", F.current_timestamp())
         )
         table = settings.path(f"bronze_{entity}")
-        # Partitioned by batch: reading back this batch never scans older ones
-        delta_io.append(rows, table, partition_by="_batch_id")
+        # Partitioned by batch: reading back this batch never scans older ones, and a
+        # reprocessed batch (--force) replaces its own partition instead of duplicating it
+        writer = rows.write.format("delta").partitionBy("_batch_id")
+        if delta_io.exists(spark, table):
+            writer = writer.mode("overwrite").option("replaceWhere", f"_batch_id = '{batch_id}'")
+        writer.save(table)
         landed[entity] = delta_io.read(spark, table).where(F.col("_batch_id") == batch_id)
     return landed

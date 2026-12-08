@@ -56,7 +56,11 @@ def download(raw_dir: Path) -> None:
         if target.exists():
             continue
         print(f"Downloading {name}")
-        urllib.request.urlretrieve(f"{SOURCE}/{name}", target)
+        # Download to a temporary name first, so an interrupted download is not mistaken
+        # for a complete file on the next run
+        partial = target.with_suffix(".part")
+        urllib.request.urlretrieve(f"{SOURCE}/{name}", partial)
+        partial.replace(target)
 
 
 def load(raw_dir: Path) -> dict[str, pd.DataFrame]:
