@@ -49,7 +49,7 @@ with DAG(
     max_active_runs=1,  # months must be applied in order (SCD2, MERGE)
     default_args=default_args,
     tags=["lakehouse", "olist"],
-) as dag:
+):
     # A plain path check: FileSensor would also need an fs_default connection
     wait_for_extract = PythonSensor(
         task_id="wait_for_extract",

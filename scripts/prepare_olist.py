@@ -45,7 +45,6 @@ MILESTONES = [
     "order_delivered_carrier_date",
     "order_delivered_customer_date",
 ]
-TIMESTAMPS = ["order_purchase_timestamp", *MILESTONES, "order_estimated_delivery_date"]
 INITIAL_CUTOFF = "2017-12"
 LAST_MONTH = "2018-10"
 
