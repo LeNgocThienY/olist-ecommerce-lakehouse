@@ -6,7 +6,7 @@
 ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-3.2-00ADD4)
 ![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE)
 
-Pipeline batch nạp các extract hằng tháng của [bộ dữ liệu thương mại điện tử Olist](https://github.com/olist/work-at-olist-data) (khoảng 100 nghìn đơn hàng thật, 8 bảng) vào lakehouse Delta Lake bằng PySpark, kiểm tra chất lượng dữ liệu và chạy theo lịch hằng tháng bằng Airflow.
+Lakehouse nạp dữ liệu tăng dần cho đơn hàng thương mại điện tử Brazil, xây dựng bằng PySpark, Delta Lake và Airflow.
 
 [English](README.md) · **Tiếng Việt** · **[Dashboard trực tuyến](https://olist-lakehouse-demo.streamlit.app)**
 
@@ -14,16 +14,23 @@ Pipeline batch nạp các extract hằng tháng của [bộ dữ liệu thương
 
 ## Tổng quan
 
-**Bài toán.** Trạng thái đơn hàng Olist còn thay đổi nhiều tuần, đánh giá đến muộn, mỗi đơn sinh một customer id mới và một số dòng vi phạm quy tắc nghiệp vụ. Nạp một lần thì dễ; giữ mô hình phân tích luôn đúng khi dữ liệu tháng mới liên tục đổ về mới là bài toán thật.
+Pipeline nạp các extract hằng tháng của [bộ dữ liệu Olist](https://github.com/olist/work-at-olist-data) (khoảng 100 nghìn đơn hàng thật, 8 bảng nguồn) qua các bảng Delta Bronze, Silver và Gold. Pipeline cập nhật các đơn hàng thay đổi sau khi đặt, tách riêng dòng không hợp lệ, lưu lịch sử khách hàng trong star schema, và phục vụ kết quả cho dashboard, MongoDB và công cụ BI theo lịch hằng tháng trên Airflow.
 
-**Giải pháp.** Mỗi extract hằng tháng đi qua các bảng Delta Bronze → Silver → Gold bằng `MERGE`: đơn thay đổi được cập nhật, dòng lỗi được tách riêng kèm lý do, Gold chỉ tính lại phần thay đổi, và mỗi lần nạp phải qua kiểm tra mới được tính là thành công.
+## Tính năng
 
-## Kết quả chính
+- **Nạp tăng dần**: Delta `MERGE` theo khóa nghiệp vụ; Gold chỉ tính lại các đơn và các tháng mà batch chạm tới
+- **Chất lượng dữ liệu**: 20 quy tắc theo dòng, bảng quarantine ghi rõ quy tắc vi phạm, 14 kiểm tra toàn vẹn sau mỗi lần nạp
+- **Mô hình chiều**: bảng fact đơn hàng và dòng hàng phân vùng theo tháng, dimension khách hàng SCD Type 2
+- **Điều phối**: DAG Airflow hằng tháng có backfill; các lần nạp idempotent nên chạy lại tháng nào cũng được
+- **Phục vụ**: dashboard Streamlit, collection MongoDB, Spark Thrift Server cho công cụ BI
+- **Kiểm thử**: 16 test pytest và GitHub Actions nạp dữ liệu thật ở mỗi lần push
 
-- **Ghi ít hơn 92% số dòng** mỗi lần nạp so với dựng lại toàn bộ (tháng cuối ghi 7 dòng thay vì 212.091), có test chứng minh hai cách cho ra bảng giống hệt nhau
-- **11 lần nạp, 99.441 đơn hàng, không lần nạp nào lỗi**: 20 quy tắc theo dòng và 14 kiểm tra toàn vẹn ở mỗi lần nạp, lịch sử khách hàng SCD Type 2
-- **Airflow backfill 10 tháng** không task nào lỗi; chạy lại một tháng vẫn an toàn (nạp idempotent)
-- **Phát hiện:** đơn giao trễ từ 8 ngày trở lên chỉ đạt **1,7 sao**, so với 4,3 sao cho đơn giao sớm
+## Kết quả
+
+- **11 lần nạp hằng tháng, 99.441 đơn hàng**, 0 dòng bị quarantine, mọi lần nạp đều qua kiểm tra toàn vẹn
+- **Chỉ ghi các dòng thay đổi**: lần nạp tháng cuối chạm tới 7 đơn và ghi đúng 7 dòng fact
+- **Airflow backfill** 10 tháng hoàn tất, không task nào lỗi
+- **Giao trễ kéo điểm đánh giá xuống**: đơn trễ từ 8 ngày trở lên trung bình **1,7 sao**, đơn giao sớm 4,3 sao
 
 ## Kiến trúc
 
@@ -53,10 +60,10 @@ cd global-ecommerce-lakehouse
 docker compose up --build        # nạp mọi tháng (~15 phút), dashboard ở http://localhost:8501
 ```
 
-## Chi tiết
+## Tài liệu
 
 <details>
-<summary><b>Bài toán chi tiết</b></summary>
+<summary><b>Bài toán</b></summary>
 
 Olist là một sàn thương mại điện tử của Brazil. Bộ dữ liệu công khai của Olist có khoảng 100 nghìn đơn hàng thật (2016–2018), nằm ở 8 bảng: đơn hàng, dòng hàng, khách hàng, thanh toán, đánh giá, sản phẩm, người bán và bảng dịch tên danh mục.
 
@@ -143,37 +150,6 @@ erDiagram
         date full_date
     }
 ```
-
-</details>
-
-<details>
-<summary><b>Benchmark: tăng dần và dựng lại toàn bộ</b></summary>
-
-Cùng mã nguồn và dữ liệu, chỉ khác `gold.mode` (Spark chế độ local, 4 vCPU). Cách tăng dần ghi ít hơn 92% số dòng fact nhưng không nhanh hơn ở quy mô 100 nghìn đơn, vì chi phí cố định của Spark cho mỗi truy vấn chiếm phần lớn: chi phí dựng lại toàn bộ tăng theo kích thước bảng, còn chi phí tăng dần theo kích thước batch.
-
-| Batch | Số đơn bị ảnh hưởng | Số tháng bị ảnh hưởng | Dòng fact phải ghi, full | Dòng fact phải ghi, incremental | Thời gian Gold, full | Thời gian Gold, incremental |
-|---|---|---|---|---|---|---|
-| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
-| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
-| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
-| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
-| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
-| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
-| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
-| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
-| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
-| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
-| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
-
-</details>
-
-<details>
-<summary><b>Phát hiện từ dữ liệu</b></summary>
-
-- Đơn giao trễ từ 8 ngày trở lên chỉ đạt trung bình **1,7 sao** (79% đánh giá 1–2 sao), so với 4,3 sao cho đơn giao sớm một tuần.
-- Giao trễ khác nhau theo vùng: 4,5% ở São Paulo, 12,1% ở Rio de Janeiro, 21,4% ở Alagoas.
-- 96.096 khách đặt 99.441 đơn; chỉ 3% từng đặt lại lần hai.
-- 610 sản phẩm không có danh mục và 312 đơn có tổng thanh toán lệch quá 1 BRL so với tiền hàng + phí vận chuyển; các dòng này được giữ lại và đánh dấu.
 
 </details>
 
@@ -317,6 +293,27 @@ Mở http://localhost:8080 (user `admin`, mật khẩu in trong log ở dòng `L
 </details>
 
 <details>
+<summary><b>Benchmark</b></summary>
+
+Số dòng fact được ghi và thời gian Gold mỗi lần nạp, ở chế độ tăng dần và dựng lại toàn bộ (`make benchmark`, Spark chế độ local, 4 vCPU).
+
+| Batch | Số đơn bị ảnh hưởng | Số tháng bị ảnh hưởng | Dòng fact phải ghi, full | Dòng fact phải ghi, incremental | Thời gian Gold, full | Thời gian Gold, incremental |
+|---|---|---|---|---|---|---|
+| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
+| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
+| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
+| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
+| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
+| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
+| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
+| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
+| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
+| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
+| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
+
+</details>
+
+<details>
 <summary><b>Giới hạn</b></summary>
 
 - Chạy trên một máy (Spark chế độ local).
@@ -327,9 +324,9 @@ Mở http://localhost:8080 (user `admin`, mật khẩu in trong log ở dòng `L
 
 ## Công nghệ
 
-PySpark 3.5 · Delta Lake 3.2 · Apache Airflow 2.10 · Streamlit · delta-rs · MongoDB · Docker Compose · pytest · ruff · GitHub Actions
+PySpark · Delta Lake · Apache Airflow · Streamlit · MongoDB · Docker Compose · pytest · GitHub Actions
 
-## Dữ liệu và giấy phép
+## Giấy phép
 
 Olist Brazilian E-commerce Public Dataset ([olist/work-at-olist-data](https://github.com/olist/work-at-olist-data)), phát hành theo giấy phép [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Dữ liệu được tải khi chạy; `dashboard/snapshot` chỉ giữ bản sao 3 MB của các mart Gold và log chạy để phục vụ demo trực tuyến.
 

@@ -6,7 +6,7 @@
 ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-3.2-00ADD4)
 ![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE)
 
-Batch pipeline that loads monthly extracts of the [Olist e-commerce dataset](https://github.com/olist/work-at-olist-data) (≈100k real orders, 8 tables) into a Delta Lake lakehouse with PySpark, checks data quality, and runs on a monthly Airflow schedule.
+An incremental data lakehouse for Brazilian e-commerce orders, built with PySpark, Delta Lake and Airflow.
 
 **English** · [Tiếng Việt](README.vi.md) · **[Live dashboard](https://olist-lakehouse-demo.streamlit.app)**
 
@@ -14,16 +14,23 @@ Batch pipeline that loads monthly extracts of the [Olist e-commerce dataset](htt
 
 ## Overview
 
-**Problem.** Olist's orders keep changing status for weeks, reviews arrive late, every order gets a new customer id and some rows break business rules. A one-off load is easy; keeping the analytics model correct as new months arrive is the real job.
+The pipeline loads monthly extracts of the [Olist dataset](https://github.com/olist/work-at-olist-data) (≈100k real orders, 8 source tables) through Bronze, Silver and Gold Delta tables. It updates orders that change after they are placed, quarantines invalid rows, keeps customer history in a star schema, and serves the results to a dashboard, MongoDB and BI tools on a monthly Airflow schedule.
 
-**Solution.** Each monthly extract goes through Bronze → Silver → Gold Delta tables with `MERGE`: changed orders are updated, bad rows are quarantined with the reason, Gold is recomputed only for what changed, and every load is checked before it counts.
+## Features
 
-## Key results
+- **Incremental loads**: Delta `MERGE` on business keys; Gold is recomputed only for the orders and months a batch touches
+- **Data quality**: 20 row rules, a quarantine table with the failed rules, 14 integrity checks after every load
+- **Dimensional model**: order and order-item facts partitioned by month, SCD Type 2 customer dimension
+- **Orchestration**: monthly Airflow DAG with backfill; loads are idempotent, so any month can be re-run
+- **Serving**: Streamlit dashboard, MongoDB collections, Spark Thrift Server for BI tools
+- **Testing**: 16 pytest tests and a GitHub Actions pipeline that loads real data on every push
 
-- **92% fewer rows written** per monthly load than a full rebuild (7 rows instead of 212,091 for the last month), with a test proving both give identical tables
-- **11 monthly loads, 99,441 orders, no failed load**: 20 row rules and 14 integrity checks on every load, SCD Type 2 customer history
-- **Monthly Airflow backfill** of 10 months with no failed task; re-running a month is safe (idempotent loads)
-- **Insight:** orders delivered 8+ days late average **1.7 stars** vs 4.3 for early ones
+## Results
+
+- **11 monthly loads, 99,441 orders**, 0 rows quarantined, every load passing its integrity checks
+- **Only changed rows are written**: the last monthly load touches 7 orders and writes 7 fact rows
+- **Airflow backfill** of 10 months completed with no failed task
+- **Late delivery drives bad reviews**: orders 8+ days late average **1.7 stars**, early ones 4.3
 
 ## Architecture
 
@@ -45,7 +52,7 @@ flowchart LR
     AF(["Airflow<br/>monthly, catchup"]) -.-> SRC
 ```
 
-## Quick start
+## Getting started
 
 ```bash
 git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
@@ -53,10 +60,10 @@ cd global-ecommerce-lakehouse
 docker compose up --build        # loads all months (~15 min), dashboard on http://localhost:8501
 ```
 
-## Details
+## Documentation
 
 <details>
-<summary><b>Problem in detail</b></summary>
+<summary><b>Problem</b></summary>
 
 Olist is a Brazilian marketplace. Its public dataset holds about 100k real orders (2016–2018) spread over 8 tables: orders, order items, customers, payments, reviews, products, sellers and a category translation.
 
@@ -147,37 +154,6 @@ erDiagram
 </details>
 
 <details>
-<summary><b>Benchmark: incremental vs full rebuild</b></summary>
-
-Same code and data, only `gold.mode` differs (Spark local mode, 4 vCPUs). Incremental writes 92% fewer fact rows but is not faster at 100k orders, because Spark's fixed cost per query dominates: a full rebuild grows with the table, the incremental load with the batch.
-
-| Batch | Orders touched | Months touched | Fact rows written, full | Fact rows written, incremental | Gold time, full | Gold time, incremental |
-|---|---|---|---|---|---|---|
-| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
-| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
-| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
-| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
-| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
-| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
-| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
-| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
-| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
-| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
-| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
-
-</details>
-
-<details>
-<summary><b>Findings in the data</b></summary>
-
-- Orders delivered 8+ days late average **1.7 stars** (79% of reviews at 1–2 stars), against 4.3 for orders delivered a week early.
-- Late deliveries are regional: 4.5% in São Paulo, 12.1% in Rio de Janeiro, 21.4% in Alagoas.
-- 96,096 customers place 99,441 orders; only 3% ever order again.
-- 610 products have no category and 312 orders have payments that differ from items + freight by more than 1 BRL; they are kept and flagged.
-
-</details>
-
-<details>
 <summary><b>Project structure</b></summary>
 
 | Path | Purpose |
@@ -212,7 +188,7 @@ Same code and data, only `gold.mode` differs (Spark local mode, 4 vCPUs). Increm
 </details>
 
 <details>
-<summary><b>Run each part step by step</b></summary>
+<summary><b>How to run each part</b></summary>
 
 Two options: **Docker** (nothing else to install) or **local Python** (Python 3.10/3.11 and Java 17+).
 
@@ -317,6 +293,27 @@ Open http://localhost:8080 (user `admin`, password printed in the log as `Login 
 </details>
 
 <details>
+<summary><b>Benchmark</b></summary>
+
+Fact rows written and Gold time per load, incremental mode and full rebuild (`make benchmark`, Spark local mode, 4 vCPUs).
+
+| Batch | Orders touched | Months touched | Fact rows written, full | Fact rows written, incremental | Gold time, full | Gold time, incremental |
+|---|---|---|---|---|---|---|
+| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
+| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
+| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
+| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
+| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
+| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
+| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
+| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
+| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
+| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
+| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
+
+</details>
+
+<details>
 <summary><b>Limitations</b></summary>
 
 - Runs on a single machine (Spark local mode).
@@ -327,9 +324,9 @@ Open http://localhost:8080 (user `admin`, password printed in the log as `Login 
 
 ## Tech stack
 
-PySpark 3.5 · Delta Lake 3.2 · Apache Airflow 2.10 · Streamlit · delta-rs · MongoDB · Docker Compose · pytest · ruff · GitHub Actions
+PySpark · Delta Lake · Apache Airflow · Streamlit · MongoDB · Docker Compose · pytest · GitHub Actions
 
-## Data and license
+## License
 
 Olist Brazilian E-commerce Public Dataset ([olist/work-at-olist-data](https://github.com/olist/work-at-olist-data)), published under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). It is downloaded at run time; `dashboard/snapshot` keeps a 3 MB copy of the Gold marts and run logs for the online demo.
 
