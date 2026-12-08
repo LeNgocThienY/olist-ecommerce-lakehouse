@@ -2,7 +2,7 @@
 
 A monthly batch pipeline that loads 100k real orders from a Brazilian marketplace into a tested star schema for sales and delivery analysis.
 
-[![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Spark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
 ![Delta Lake](https://img.shields.io/badge/Delta_Lake-3.2-00ADD4)
@@ -183,8 +183,8 @@ erDiagram
 You only need [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
-git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
-cd global-ecommerce-lakehouse
+git clone https://github.com/LeNgocThienY/olist-ecommerce-lakehouse.git
+cd olist-ecommerce-lakehouse
 docker compose up --build
 ```
 
@@ -233,7 +233,7 @@ make install                     # or: pip install -r requirements.txt -e ".[dev
 
 ## Testing
 
-`make test` runs 16 pytest tests. [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml) runs them with lint on every push.
+`make test` runs 16 pytest tests. [GitHub Actions](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml) runs them with lint on every push.
 
 - **Silver and quality:** Typing, zip codes with leading zeros, duplicate keys, and quarantine versus warnings.
 - **Gold:** SCD Type 2 versions, point-in-time customer keys, RFM segments, and cohort retention.
@@ -243,7 +243,7 @@ make install                     # or: pip install -r requirements.txt -e ".[dev
 ## Project structure
 
 ```text
-global-ecommerce-lakehouse/
+olist-ecommerce-lakehouse/
 ├── src/lakehouse/
 │   ├── bronze.py              # read the 8 CSV files of an extract, append with batch metadata
 │   ├── silver.py              # type, clean and de-duplicate each entity, MERGE on business keys

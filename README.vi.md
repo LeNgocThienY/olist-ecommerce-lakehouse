@@ -2,7 +2,7 @@
 
 Pipeline xử lý theo lô hằng tháng, nạp 100 nghìn đơn hàng thật của một sàn thương mại điện tử Brazil vào star schema đã kiểm thử, phục vụ phân tích doanh thu và giao hàng.
 
-[![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
+[![CI](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![Spark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
 ![Delta Lake](https://img.shields.io/badge/Delta_Lake-3.2-00ADD4)
@@ -183,8 +183,8 @@ erDiagram
 Chỉ cần cài [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
-git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
-cd global-ecommerce-lakehouse
+git clone https://github.com/LeNgocThienY/olist-ecommerce-lakehouse.git
+cd olist-ecommerce-lakehouse
 docker compose up --build
 ```
 
@@ -233,7 +233,7 @@ make install                     # hoặc: pip install -r requirements.txt -e ".
 
 ## Kiểm thử
 
-`make test` chạy 16 test pytest. [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml) chạy chúng cùng lint ở mỗi lần push.
+`make test` chạy 16 test pytest. [GitHub Actions](https://github.com/LeNgocThienY/olist-ecommerce-lakehouse/actions/workflows/ci.yml) chạy chúng cùng lint ở mỗi lần push.
 
 - **Silver và chất lượng:** Ép kiểu, mã bưu chính giữ số 0 đầu, khóa trùng, phân biệt quarantine và cảnh báo.
 - **Gold:** Các phiên bản SCD Type 2, khóa khách hàng đúng thời điểm, phân khúc RFM, cohort.
@@ -243,7 +243,7 @@ make install                     # hoặc: pip install -r requirements.txt -e ".
 ## Cấu trúc dự án
 
 ```text
-global-ecommerce-lakehouse/
+olist-ecommerce-lakehouse/
 ├── src/lakehouse/
 │   ├── bronze.py              # đọc 8 file CSV của một bản trích xuất, ghi kèm thông tin batch
 │   ├── silver.py              # ép kiểu, làm sạch, khử trùng lặp, MERGE theo khóa nghiệp vụ

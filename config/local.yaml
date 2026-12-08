@@ -1,5 +1,5 @@
 # Local run: Delta tables are written under ./lakehouse
-app_name: global-ecommerce-lakehouse
+app_name: olist-ecommerce-lakehouse
 
 spark:
   master: "local[*]"

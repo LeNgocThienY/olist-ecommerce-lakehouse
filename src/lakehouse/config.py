@@ -33,7 +33,7 @@ TABLES = {
 
 @dataclass
 class Settings:
-    app_name: str = "global-ecommerce-lakehouse"
+    app_name: str = "olist-ecommerce-lakehouse"
     spark_master: str = "local[*]"
     shuffle_partitions: int = 8
     driver_memory: str = "2g"

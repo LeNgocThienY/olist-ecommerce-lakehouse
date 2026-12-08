@@ -1,5 +1,5 @@
 # Run against a local HDFS + Hive metastore (Thrift Server / Power BI serving)
-app_name: global-ecommerce-lakehouse
+app_name: olist-ecommerce-lakehouse
 
 spark:
   master: "local[*]"
