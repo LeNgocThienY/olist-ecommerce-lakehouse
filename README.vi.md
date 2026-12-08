@@ -62,11 +62,26 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 
 ## Kết quả
 
-- **Cả 11 lần nạp đều thành công**: 99.441 đơn, 0 dòng bị quarantine, mọi kiểm tra toàn vẹn đều đạt
-- **Chỉ ghi lại dữ liệu thay đổi**: lần nạp cuối chạm 7 đơn và ghi đúng 7 dòng fact
-- **Airflow backfill** từ tháng 1 đến tháng 10/2018 hoàn tất, không task nào lỗi
-- **Giao trễ kéo điểm đánh giá xuống**: đơn trễ từ 8 ngày trở lên chỉ được trung bình **1,7 sao** và 79% bị 1–2 sao; đơn giao sớm được 4,3 sao
-- **Lịch sử khách hàng**: 223 khách đặt hàng từ nhiều địa chỉ, lưu thành 96.326 phiên bản trong `dim_customer`
+**Pipeline**
+
+| Chỉ số | Kết quả |
+|---|---|
+| Số lần nạp hằng tháng thành công | 11 / 11 |
+| Số đơn hàng đã nạp | 99.441 |
+| Số dòng bị đưa vào quarantine | 0 |
+| Kiểm tra toàn vẹn đạt sau mỗi lần nạp | 14 / 14 |
+| Airflow backfill, tháng 1 đến tháng 10/2018 | 10 / 10 tháng, không task nào lỗi |
+| Số dòng fact ghi ở lần nạp cuối (7 đơn thay đổi) | 7 |
+
+**Độ trễ giao hàng và điểm đánh giá**
+
+| Giao hàng so với ngày hẹn | Số đơn | Điểm TB | Tỷ lệ 1–2 sao |
+|---|---:|---:|---:|
+| Sớm từ 7 ngày | 75.770 | 4,31 | 9,0% |
+| Sớm 0–7 ngày | 13.681 | 4,17 | 10,7% |
+| Trễ 1–3 ngày | 1.850 | 3,29 | 32,2% |
+| Trễ 4–7 ngày | 1.749 | 2,10 | 67,6% |
+| Trễ từ 8 ngày | 2.780 | 1,70 | 79,2% |
 
 <table>
   <tr>

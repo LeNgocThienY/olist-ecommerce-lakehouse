@@ -62,11 +62,26 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 
 ## Results
 
-- **All 11 loads succeeded**: 99,441 orders, 0 rows quarantined, every integrity check passed
-- **Only changed data is rewritten**: the last load touches 7 orders and writes 7 fact rows
-- **Airflow backfill** of January to October 2018 finished with no failed task
-- **Late delivery drives bad reviews**: orders 8+ days late average **1.7 stars** and 79% of them get 1 or 2 stars; early orders average 4.3
-- **Customer history**: 223 customers ordered from more than one address, kept as 96,326 versions in `dim_customer`
+**Pipeline**
+
+| Metric | Result |
+|---|---|
+| Monthly loads completed | 11 / 11 |
+| Orders loaded | 99,441 |
+| Rows sent to quarantine | 0 |
+| Integrity checks passed after each load | 14 / 14 |
+| Airflow backfill, Jan to Oct 2018 | 10 / 10 months, no failed task |
+| Fact rows written by the last load (7 orders changed) | 7 |
+
+**Delivery delay vs review score**
+
+| Delivery vs promised date | Orders | Avg review | 1–2 star reviews |
+|---|---:|---:|---:|
+| 7+ days early | 75,770 | 4.31 | 9.0% |
+| 0–7 days early | 13,681 | 4.17 | 10.7% |
+| 1–3 days late | 1,850 | 3.29 | 32.2% |
+| 4–7 days late | 1,749 | 2.10 | 67.6% |
+| 8+ days late | 2,780 | 1.70 | 79.2% |
 
 <table>
   <tr>
