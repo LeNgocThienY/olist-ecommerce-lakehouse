@@ -102,8 +102,8 @@ def run_batch(
 
     try:
         t0 = time.perf_counter()
-        if force:
-            _drop_quarantine(spark, settings, batch_id)
+        # A forced re-run, or a re-run after a failed attempt, must not repeat quarantined rows
+        _drop_quarantine(spark, settings, batch_id)
         landed = bronze.ingest(spark, settings, batch_dir, batch_id)
         result.rows_landed = sum(df.count() for df in landed.values())
         stage("bronze", t0)
@@ -158,7 +158,7 @@ def run_batch(
 
 
 def _drop_quarantine(spark: SparkSession, settings: Settings, batch_id: str) -> None:
-    """Remove the rows a previous run of this batch quarantined, so a re-run does not repeat them."""
+    """Remove rows that an earlier attempt of this batch quarantined."""
     path = settings.path("quarantine")
     if delta_io.exists(spark, path):
         DeltaTable.forPath(spark, path).delete(F.col("_batch_id") == batch_id)
