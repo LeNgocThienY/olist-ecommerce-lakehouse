@@ -1,5 +1,3 @@
-<div align="center">
-
 # Olist E-commerce Lakehouse
 
 **An incremental data lakehouse for 100k real Brazilian e-commerce orders**<br>
@@ -14,27 +12,25 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-[**Live dashboard**](https://olist-lakehouse-demo.streamlit.app) · [Quick start](#-quick-start) · [Tiếng Việt](README.vi.md)
+[**Live dashboard**](https://olist-lakehouse-demo.streamlit.app) · [Quick start](#quick-start) · [Tiếng Việt](README.vi.md)
 
-<img src=".github/assets/dashboard.gif" alt="Dashboard" width="90%">
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
 
 <table>
   <tr>
-    <td align="center"><h2>99,441</h2>orders loaded</td>
-    <td align="center"><h2>11</h2>monthly loads</td>
-    <td align="center"><h2>20</h2>row quality rules</td>
-    <td align="center"><h2>14</h2>checks after each load</td>
-    <td align="center"><h2>16</h2>automated tests</td>
+    <td><h3>99,441</h3>orders loaded</td>
+    <td><h3>11</h3>monthly loads</td>
+    <td><h3>20</h3>row quality rules</td>
+    <td><h3>14</h3>checks after each load</td>
+    <td><h3>16</h3>automated tests</td>
   </tr>
 </table>
 
-</div>
-
 ## Contents
 
-[Problem](#-problem) · [Architecture](#-architecture) · [Results](#-results) · [Quick start](#-quick-start) · [How to run each part](#-how-to-run-each-part) · [Project structure](#-project-structure) · [Data model](#-data-model) · [Limitations](#-limitations)
+[Problem](#problem) · [Architecture](#architecture) · [Results](#results) · [Quick start](#quick-start) · [How to run each part](#how-to-run-each-part) · [Project structure](#project-structure) · [Data model](#data-model) · [Limitations](#limitations)
 
-## 🎯 Problem
+## Problem
 
 [Olist](https://github.com/olist/work-at-olist-data) is a Brazilian marketplace that published about 100k real orders (2016–2018) in 8 tables. The goal is a pipeline that takes a new extract every month and keeps an analytics model correct. The data makes that harder in three ways:
 
@@ -44,7 +40,7 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 | The same person gets a new customer id on every order, and can move | Customers are keyed by `customer_unique_id`, with address history kept as SCD Type 2 |
 | Some rows break business rules (missing category, payments that do not add up) | 20 row rules: errors go to a quarantine table with the failed rule, warnings are logged |
 
-## 🏗 Architecture
+## Architecture
 
 <img src=".github/assets/architecture.png" alt="Architecture" width="100%">
 
@@ -57,7 +53,7 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 | **Docker Compose** | The whole stack starts with one command |
 | **pytest + GitHub Actions** | Unit tests and an end-to-end load of real data on every push |
 
-## 📊 Results
+## Results
 
 - **All 11 loads succeeded**: 99,441 orders, 0 rows quarantined, every integrity check passed
 - **Only changed data is rewritten**: the last load touches 7 orders and writes 7 fact rows
@@ -67,16 +63,16 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Sales"><br><p align="center"><b>Sales</b>: revenue, orders, top states and categories</p></td>
-    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Delivery and reviews"><br><p align="center"><b>Delivery & reviews</b>: review score by delivery delay</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Sales"><br><b>Sales</b>: revenue, orders, top states and categories</td>
+    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Delivery and reviews"><br><b>Delivery & reviews</b>: review score by delivery delay</td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Customers"><br><p align="center"><b>Customers</b>: RFM segments and cohort retention</p></td>
-    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Pipeline runs"><br><p align="center"><b>Pipeline</b>: one row per load, with rows and timings</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Customers"><br><b>Customers</b>: RFM segments and cohort retention</td>
+    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Pipeline runs"><br><b>Pipeline</b>: one row per load, with rows and timings</td>
   </tr>
 </table>
 
-## 🚀 Quick start
+## Quick start
 
 Requires only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
@@ -88,7 +84,7 @@ docker compose up --build
 
 This downloads the data, loads all 11 months (about 15 minutes), publishes the marts to MongoDB and opens the dashboard on **http://localhost:8501**. Stop with `Ctrl+C`, then `docker compose down`.
 
-## 🧭 How to run each part
+## How to run each part
 
 Local setup (Python 3.10/3.11 and Java 17+):
 
@@ -129,7 +125,7 @@ make install                     # or: pip install -r requirements.txt -e ".[dev
 
 </details>
 
-## 📁 Project structure
+## Project structure
 
 ```text
 global-ecommerce-lakehouse/
@@ -164,14 +160,14 @@ global-ecommerce-lakehouse/
 └── .github/workflows/ci.yml   # lint, tests, end-to-end run on real data
 ```
 
-## 🗄 Data model
+## Data model
 
 | Layer | Tables | Write mode |
 |---|---|---|
-| 🟤 **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
-| ⚪ **Silver** | 8 typed tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
-| 🟡 **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 marts | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
-| ⚙️ **Ops** | `pipeline_runs`, `dq_results` | Append |
+| **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
+| **Silver** | 8 typed tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
+| **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 marts | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
+| **Ops** | `pipeline_runs`, `dq_results` | Append |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -246,7 +242,7 @@ erDiagram
 
 </details>
 
-## ⚠ Limitations
+## Limitations
 
 - Runs on a single machine (Spark local mode).
 - All-time marts (RFM, cohorts, sellers) are rebuilt on every load.

@@ -1,5 +1,3 @@
-<div align="center">
-
 # Olist E-commerce Lakehouse
 
 **Data lakehouse nạp tăng dần cho 100 nghìn đơn hàng thương mại điện tử thật tại Brazil**<br>
@@ -14,27 +12,25 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-[**Dashboard trực tuyến**](https://olist-lakehouse-demo.streamlit.app) · [Chạy nhanh](#-chạy-nhanh) · [English](README.md)
+[**Dashboard trực tuyến**](https://olist-lakehouse-demo.streamlit.app) · [Chạy nhanh](#chạy-nhanh) · [English](README.md)
 
-<img src=".github/assets/dashboard.gif" alt="Dashboard" width="90%">
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
 
 <table>
   <tr>
-    <td align="center"><h2>99.441</h2>đơn hàng đã nạp</td>
-    <td align="center"><h2>11</h2>lần nạp hằng tháng</td>
-    <td align="center"><h2>20</h2>quy tắc chất lượng</td>
-    <td align="center"><h2>14</h2>kiểm tra sau mỗi lần nạp</td>
-    <td align="center"><h2>16</h2>test tự động</td>
+    <td><h3>99.441</h3>đơn hàng đã nạp</td>
+    <td><h3>11</h3>lần nạp hằng tháng</td>
+    <td><h3>20</h3>quy tắc chất lượng</td>
+    <td><h3>14</h3>kiểm tra sau mỗi lần nạp</td>
+    <td><h3>16</h3>test tự động</td>
   </tr>
 </table>
 
-</div>
-
 ## Mục lục
 
-[Bài toán](#-bài-toán) · [Kiến trúc](#-kiến-trúc) · [Kết quả](#-kết-quả) · [Chạy nhanh](#-chạy-nhanh) · [Cách chạy từng phần](#-cách-chạy-từng-phần) · [Cấu trúc dự án](#-cấu-trúc-dự-án) · [Mô hình dữ liệu](#-mô-hình-dữ-liệu) · [Hạn chế](#-hạn-chế)
+[Bài toán](#bài-toán) · [Kiến trúc](#kiến-trúc) · [Kết quả](#kết-quả) · [Chạy nhanh](#chạy-nhanh) · [Cách chạy từng phần](#cách-chạy-từng-phần) · [Cấu trúc dự án](#cấu-trúc-dự-án) · [Mô hình dữ liệu](#mô-hình-dữ-liệu) · [Hạn chế](#hạn-chế)
 
-## 🎯 Bài toán
+## Bài toán
 
 [Olist](https://github.com/olist/work-at-olist-data) là một sàn thương mại điện tử Brazil, đã công bố khoảng 100 nghìn đơn hàng thật (2016–2018) trong 8 bảng. Mục tiêu là một pipeline nhận bản trích xuất mới mỗi tháng mà mô hình phân tích vẫn luôn đúng. Dữ liệu gây khó ở ba điểm:
 
@@ -44,7 +40,7 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 | Cùng một người nhận mã khách hàng mới ở mỗi đơn, và có thể đổi địa chỉ | Khách hàng định danh bằng `customer_unique_id`, lịch sử địa chỉ lưu theo SCD Type 2 |
 | Một số dòng vi phạm quy tắc nghiệp vụ (thiếu danh mục, thanh toán không khớp) | 20 quy tắc: lỗi nặng đưa vào bảng quarantine kèm quy tắc bị vi phạm, cảnh báo được ghi log |
 
-## 🏗 Kiến trúc
+## Kiến trúc
 
 <img src=".github/assets/architecture.png" alt="Kiến trúc" width="100%">
 
@@ -57,7 +53,7 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 | **Docker Compose** | Khởi động toàn bộ hệ thống bằng một lệnh |
 | **pytest + GitHub Actions** | Unit test và chạy end-to-end trên dữ liệu thật ở mỗi lần push |
 
-## 📊 Kết quả
+## Kết quả
 
 - **Cả 11 lần nạp đều thành công**: 99.441 đơn, 0 dòng bị quarantine, mọi kiểm tra toàn vẹn đều đạt
 - **Chỉ ghi lại dữ liệu thay đổi**: lần nạp cuối chạm 7 đơn và ghi đúng 7 dòng fact
@@ -67,16 +63,16 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Doanh thu"><br><p align="center"><b>Doanh thu</b>: doanh thu, số đơn, bang và danh mục dẫn đầu</p></td>
-    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Giao hàng và đánh giá"><br><p align="center"><b>Giao hàng & đánh giá</b>: điểm đánh giá theo độ trễ</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Doanh thu"><br><b>Doanh thu</b>: doanh thu, số đơn, bang và danh mục dẫn đầu</td>
+    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Giao hàng và đánh giá"><br><b>Giao hàng & đánh giá</b>: điểm đánh giá theo độ trễ</td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Khách hàng"><br><p align="center"><b>Khách hàng</b>: phân khúc RFM và tỷ lệ quay lại theo cohort</p></td>
-    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Lần chạy pipeline"><br><p align="center"><b>Pipeline</b>: mỗi lần nạp một dòng, kèm số dòng và thời gian</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Khách hàng"><br><b>Khách hàng</b>: phân khúc RFM và tỷ lệ quay lại theo cohort</td>
+    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Lần chạy pipeline"><br><b>Pipeline</b>: mỗi lần nạp một dòng, kèm số dòng và thời gian</td>
   </tr>
 </table>
 
-## 🚀 Chạy nhanh
+## Chạy nhanh
 
 Chỉ cần cài [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
@@ -88,7 +84,7 @@ docker compose up --build
 
 Lệnh này tải dữ liệu, nạp đủ 11 tháng (khoảng 15 phút), đưa các mart sang MongoDB và mở dashboard tại **http://localhost:8501**. Dừng bằng `Ctrl+C`, sau đó `docker compose down`.
 
-## 🧭 Cách chạy từng phần
+## Cách chạy từng phần
 
 Cài đặt cục bộ (Python 3.10/3.11 và Java 17+):
 
@@ -129,7 +125,7 @@ make install                     # hoặc: pip install -r requirements.txt -e ".
 
 </details>
 
-## 📁 Cấu trúc dự án
+## Cấu trúc dự án
 
 ```text
 global-ecommerce-lakehouse/
@@ -164,14 +160,14 @@ global-ecommerce-lakehouse/
 └── .github/workflows/ci.yml   # lint, test, chạy end-to-end trên dữ liệu thật
 ```
 
-## 🗄 Mô hình dữ liệu
+## Mô hình dữ liệu
 
 | Lớp | Bảng | Cách ghi |
 |---|---|---|
-| 🟤 **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
-| ⚪ **Silver** | 8 bảng đã ép kiểu; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
-| 🟡 **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 mart | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
-| ⚙️ **Ops** | `pipeline_runs`, `dq_results` | Append |
+| **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
+| **Silver** | 8 bảng đã ép kiểu; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
+| **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 mart | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
+| **Ops** | `pipeline_runs`, `dq_results` | Append |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -246,7 +242,7 @@ erDiagram
 
 </details>
 
-## ⚠ Hạn chế
+## Hạn chế
 
 - Chạy trên một máy (Spark local mode).
 - Các mart toàn thời gian (RFM, cohort, người bán) vẫn tính lại ở mỗi lần nạp.
