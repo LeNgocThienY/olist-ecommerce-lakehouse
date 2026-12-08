@@ -64,14 +64,15 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 
 **Pipeline**
 
-| Chỉ số | Kết quả |
+| Pipeline làm được gì | Bằng chứng |
 |---|---|
-| Số lần nạp hằng tháng thành công | 11 / 11 |
-| Số đơn hàng đã nạp | 99.441 |
-| Số dòng bị đưa vào quarantine | 0 |
-| Kiểm tra toàn vẹn đạt sau mỗi lần nạp | 14 / 14 |
-| Airflow backfill, tháng 1 đến tháng 10/2018 | 10 / 10 tháng, không task nào lỗi |
-| Số dòng fact ghi ở lần nạp cuối (7 đơn thay đổi) | 7 |
+| Nạp đủ mọi bản trích xuất hằng tháng | 11 / 11 lần nạp thành công, 99.441 đơn |
+| Chặn dữ liệu lỗi trước khi vào phân tích | 20 quy tắc trên mọi dòng; cảnh báo được ghi lại (ví dụ 610 sản phẩm thiếu danh mục) |
+| Giữ star schema nhất quán | 14 / 14 kiểm tra toàn vẹn đạt sau mỗi lần nạp: số dòng, khóa không trùng, không có khóa mồ côi |
+| Chỉ ghi lại phần thay đổi | Lần nạp cuối: 7 đơn thay đổi, ghi đúng 7 dòng fact |
+| Chạy lại an toàn | Tháng đã nạp được bỏ qua; `--force` nạp lại mà không tạo dữ liệu trùng |
+| Giữ lịch sử địa chỉ khách hàng | 223 khách đổi địa chỉ; 96.326 phiên bản trong `dim_customer` (SCD Type 2) |
+| Chạy theo lịch | Airflow backfill tháng 1 đến tháng 10/2018: 10 / 10 tháng, không task nào lỗi |
 
 **Độ trễ giao hàng và điểm đánh giá**
 

@@ -64,14 +64,15 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 
 **Pipeline**
 
-| Metric | Result |
+| What the pipeline does | Evidence |
 |---|---|
-| Monthly loads completed | 11 / 11 |
-| Orders loaded | 99,441 |
-| Rows sent to quarantine | 0 |
-| Integrity checks passed after each load | 14 / 14 |
-| Airflow backfill, Jan to Oct 2018 | 10 / 10 months, no failed task |
-| Fact rows written by the last load (7 orders changed) | 7 |
+| Loads every monthly extract | 11 / 11 loads succeeded, 99,441 orders |
+| Keeps bad rows out of analytics | 20 rules on every row; warnings logged (e.g. 610 products without a category) |
+| Keeps the star schema consistent | 14 / 14 integrity checks pass after each load: row counts, unique keys, no orphan keys |
+| Rewrites only what changed | Last load: 7 orders changed, 7 fact rows written |
+| Makes re-runs safe | A finished month is skipped; `--force` reloads it without duplicates |
+| Keeps customer address history | 223 customers moved; 96,326 versions in `dim_customer` (SCD Type 2) |
+| Runs on a schedule | Airflow backfill Jan to Oct 2018: 10 / 10 months, no failed task |
 
 **Delivery delay vs review score**
 
