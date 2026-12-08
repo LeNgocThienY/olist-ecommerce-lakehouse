@@ -77,7 +77,7 @@ with tab_sales:
                labels={"order_month": "", "revenue": ""}, color_discrete_sequence=[BLUE]),
     )  # fmt: skip
 
-    left, right = st.columns(2)
+    left, right = st.columns([3, 2])
     states = (
         load("gold/mart_state_monthly").groupby("state", as_index=False).revenue.sum()
         .nlargest(10, "revenue").sort_values("revenue")
@@ -102,7 +102,7 @@ with tab_sales:
 with tab_delivery:
     buckets = load("gold/mart_delivery_vs_review").sort_values("delivery_bucket")
     buckets["bucket"] = buckets.delivery_bucket.str[3:]
-    left, right = st.columns(2)
+    left, right = st.columns([3, 2])
     with left:
         chart(px.bar(buckets, x="bucket", y="avg_review", text="avg_review",
                      title="Average review score by delivery vs promised date",
@@ -187,7 +187,7 @@ with tab_ops:
                                        as_index=False).failed_rows.sum()
         .sort_values("failed_rows", ascending=False)
     )  # fmt: skip
-    left, right = st.columns(2)
+    left, right = st.columns([3, 2])
     left.subheader("Data quality findings")
     left.caption("Silver: rows failing a rule, all batches. Gold: latest run.")
     left.dataframe(issues, hide_index=True, use_container_width=True)
