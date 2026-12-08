@@ -28,7 +28,14 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 
 ## Contents
 
-[Problem](#problem) · [Architecture](#architecture) · [Results](#results) · [Quick start](#quick-start) · [How to run each part](#how-to-run-each-part) · [Project structure](#project-structure) · [Data model](#data-model) · [Limitations](#limitations)
+1. [Problem](#problem)
+2. [Architecture](#architecture)
+3. [Results](#results)
+4. [Quick start](#quick-start)
+5. [How to run each part](#how-to-run-each-part)
+6. [Project structure](#project-structure)
+7. [Data model](#data-model)
+8. [Limitations](#limitations)
 
 ## Problem
 

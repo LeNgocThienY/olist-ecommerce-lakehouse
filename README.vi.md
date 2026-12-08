@@ -28,7 +28,14 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 
 ## Mục lục
 
-[Bài toán](#bài-toán) · [Kiến trúc](#kiến-trúc) · [Kết quả](#kết-quả) · [Chạy nhanh](#chạy-nhanh) · [Cách chạy từng phần](#cách-chạy-từng-phần) · [Cấu trúc dự án](#cấu-trúc-dự-án) · [Mô hình dữ liệu](#mô-hình-dữ-liệu) · [Hạn chế](#hạn-chế)
+1. [Bài toán](#bài-toán)
+2. [Kiến trúc](#kiến-trúc)
+3. [Kết quả](#kết-quả)
+4. [Chạy nhanh](#chạy-nhanh)
+5. [Cách chạy từng phần](#cách-chạy-từng-phần)
+6. [Cấu trúc dự án](#cấu-trúc-dự-án)
+7. [Mô hình dữ liệu](#mô-hình-dữ-liệu)
+8. [Hạn chế](#hạn-chế)
 
 ## Bài toán
 
