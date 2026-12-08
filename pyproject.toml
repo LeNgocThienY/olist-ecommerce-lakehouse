@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "global-ecommerce-lakehouse"
 version = "1.0.0"
-description = "Incremental Delta Lake lakehouse for global e-commerce sales: medallion layers, SCD Type 2, data quality and customer analytics."
+description = "Incremental lakehouse for the Olist e-commerce dataset with PySpark, Delta Lake and Airflow."
 readme = "README.md"
 requires-python = ">=3.10,<3.12"
 license = { text = "MIT" }
@@ -18,9 +18,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mongo = ["pymongo>=4.6"]
-dashboard = ["streamlit>=1.35", "plotly>=5.20", "deltalake>=0.18"]
-dev = ["pytest>=8.0", "ruff>=0.5", "mongomock>=4.1"]
+# Runtime pins (Spark, MongoDB, dashboard) are in requirements.txt; these are test and lint tools
+dev = ["pytest==8.3.4", "ruff==0.8.4", "mongomock==4.3.0"]
 
 [project.scripts]
 lakehouse = "lakehouse.cli:main"

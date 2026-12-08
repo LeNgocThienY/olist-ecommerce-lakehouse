@@ -12,7 +12,7 @@ Pipeline dữ liệu dạng batch, biến [bộ dữ liệu thương mại đi�
 
 **[Dashboard trực tuyến](https://olist-lakehouse-demo.streamlit.app)**
 
-![Dashboard](docs/images/dashboard.gif)
+![Dashboard](.github/assets/dashboard.gif)
 
 ## Điểm nổi bật
 
@@ -103,8 +103,6 @@ erDiagram
 
 </details>
 
-Các lựa chọn thiết kế được giải thích trong [docs/design-decisions.md](docs/design-decisions.md) (tiếng Anh).
-
 ## Kết quả
 
 **Tăng dần so với dựng lại toàn bộ** (`scripts/benchmark.py`, cùng mã nguồn và dữ liệu, Spark chế độ local, 4 vCPU):
@@ -182,7 +180,7 @@ Cấu hình nằm trong `config/local.yaml`; `gold.mode: full` chuyển sang d�
 
 ## Điều phối
 
-![Airflow](docs/images/airflow.gif)
+![Airflow](.github/assets/airflow.gif)
 
 DAG chạy hằng tháng từ tháng 1/2018 với `catchup=True` và mỗi lúc một lần chạy, nên các tháng được áp dụng đúng thứ tự:
 `wait_for_extract` → `is_first_run` → `load_initial_extract` (chỉ tháng đầu) → `load_month` → `publish_to_mongodb` + `optimize_facts`.
@@ -194,7 +192,6 @@ Mỗi task retry hai lần; xóa trạng thái và chạy lại bất kỳ thán
 ├── airflow/                 # DAG và image Airflow
 ├── config/                  # Cấu hình YAML (local, HDFS)
 ├── dashboard/               # App Streamlit + bản dữ liệu cho demo trực tuyến
-├── docs/                    # Quyết định thiết kế, hình ảnh
 ├── scripts/                 # Tải và tái hiện dữ liệu Olist, benchmark, Thrift Server
 ├── src/lakehouse/
 │   ├── bronze.py            # Nạp dữ liệu kèm metadata batch

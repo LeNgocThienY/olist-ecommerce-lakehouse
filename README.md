@@ -12,7 +12,7 @@ A batch data pipeline that turns the [Olist Brazilian e-commerce dataset](https:
 
 **[Live dashboard](https://olist-lakehouse-demo.streamlit.app)**
 
-![Dashboard](docs/images/dashboard.gif)
+![Dashboard](.github/assets/dashboard.gif)
 
 ## Highlights
 
@@ -103,8 +103,6 @@ erDiagram
 
 </details>
 
-Design choices are explained in [docs/design-decisions.md](docs/design-decisions.md).
-
 ## Results
 
 **Incremental vs full rebuild** (`scripts/benchmark.py`, same code and data, Spark local mode on 4 vCPUs):
@@ -182,7 +180,7 @@ Settings are in `config/local.yaml`; `gold.mode: full` switches to full rebuilds
 
 ## Orchestration
 
-![Airflow](docs/images/airflow.gif)
+![Airflow](.github/assets/airflow.gif)
 
 The DAG runs monthly from January 2018 with `catchup=True` and one active run, so the months are applied in order:
 `wait_for_extract` → `is_first_run` → `load_initial_extract` (first month only) → `load_month` → `publish_to_mongodb` + `optimize_facts`.
@@ -194,7 +192,6 @@ Tasks retry twice; clearing and re-running any month is safe.
 ├── airflow/                 # DAG and Airflow image
 ├── config/                  # YAML settings (local, HDFS)
 ├── dashboard/               # Streamlit app + data snapshot for the online demo
-├── docs/                    # Design decisions, images
 ├── scripts/                 # Olist download and replay, benchmark, Thrift Server
 ├── src/lakehouse/
 │   ├── bronze.py            # Ingestion with batch metadata

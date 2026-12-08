@@ -5,8 +5,7 @@ LAKEHOUSE = $(PYTHON) -m lakehouse --config $(CONFIG)
 .PHONY: install data test lint demo dashboard optimize benchmark clean
 
 install:
-	$(PYTHON) -m pip install -r requirements-dev.txt
-	$(PYTHON) -m pip install --no-deps -e .
+	$(PYTHON) -m pip install -r requirements.txt -e ".[dev]"
 
 data:               ## download Olist and cut it into monthly extracts
 	$(PYTHON) scripts/prepare_olist.py

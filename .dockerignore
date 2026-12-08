@@ -5,3 +5,9 @@ metastore_db
 **/__pycache__
 .venv
 venv
+data
+benchmark
+.github
+.pytest_cache
+.ruff_cache
+**/*.egg-info
