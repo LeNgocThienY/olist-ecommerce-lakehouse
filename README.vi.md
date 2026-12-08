@@ -1,97 +1,177 @@
+<div align="center">
+
 # Olist E-commerce Lakehouse
 
+**Data lakehouse nạp tăng dần cho 100 nghìn đơn hàng thương mại điện tử thật tại Brazil**<br>
+Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có kiểm tra chất lượng dữ liệu, star schema và lịch chạy Airflow.
+
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11-blue)
-![Spark](https://img.shields.io/badge/Apache%20Spark-3.5-E25A1C)
-![Delta Lake](https://img.shields.io/badge/Delta%20Lake-3.2-00ADD4)
-![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Spark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta_Lake-3.2-00ADD4)
+![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE?logo=apacheairflow&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-Lakehouse nạp dữ liệu tăng dần cho đơn hàng thương mại điện tử Brazil, xây dựng bằng PySpark, Delta Lake và Airflow.
+[**Dashboard trực tuyến**](https://olist-lakehouse-demo.streamlit.app) · [Chạy nhanh](#-chạy-nhanh) · [English](README.md)
 
-[English](README.md) · **Tiếng Việt** · **[Dashboard trực tuyến](https://olist-lakehouse-demo.streamlit.app)**
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="90%">
 
-![Dashboard](.github/assets/dashboard.gif)
+<table>
+  <tr>
+    <td align="center"><h2>99.441</h2>đơn hàng đã nạp</td>
+    <td align="center"><h2>11</h2>lần nạp hằng tháng</td>
+    <td align="center"><h2>20</h2>quy tắc chất lượng</td>
+    <td align="center"><h2>14</h2>kiểm tra sau mỗi lần nạp</td>
+    <td align="center"><h2>16</h2>test tự động</td>
+  </tr>
+</table>
 
-## Tổng quan
+</div>
 
-Pipeline nạp các extract hằng tháng của [bộ dữ liệu Olist](https://github.com/olist/work-at-olist-data) (khoảng 100 nghìn đơn hàng thật, 8 bảng nguồn) qua các bảng Delta Bronze, Silver và Gold. Pipeline cập nhật các đơn hàng thay đổi sau khi đặt, tách riêng dòng không hợp lệ, lưu lịch sử khách hàng trong star schema, và phục vụ kết quả cho dashboard, MongoDB và công cụ BI theo lịch hằng tháng trên Airflow.
+## Mục lục
 
-## Tính năng
+[Bài toán](#-bài-toán) · [Kiến trúc](#-kiến-trúc) · [Kết quả](#-kết-quả) · [Chạy nhanh](#-chạy-nhanh) · [Cách chạy từng phần](#-cách-chạy-từng-phần) · [Cấu trúc dự án](#-cấu-trúc-dự-án) · [Mô hình dữ liệu](#-mô-hình-dữ-liệu) · [Hạn chế](#-hạn-chế)
 
-- **Nạp tăng dần**: Delta `MERGE` theo khóa nghiệp vụ; Gold chỉ tính lại các đơn và các tháng mà batch chạm tới
-- **Chất lượng dữ liệu**: 20 quy tắc theo dòng, bảng quarantine ghi rõ quy tắc vi phạm, 14 kiểm tra toàn vẹn sau mỗi lần nạp
-- **Mô hình chiều**: bảng fact đơn hàng và dòng hàng phân vùng theo tháng, dimension khách hàng SCD Type 2
-- **Điều phối**: DAG Airflow hằng tháng có backfill; các lần nạp idempotent nên chạy lại tháng nào cũng được
-- **Phục vụ**: dashboard Streamlit, collection MongoDB, Spark Thrift Server cho công cụ BI
-- **Kiểm thử**: 16 test pytest và GitHub Actions nạp dữ liệu thật ở mỗi lần push
+## 🎯 Bài toán
 
-## Kết quả
+[Olist](https://github.com/olist/work-at-olist-data) là một sàn thương mại điện tử Brazil, đã công bố khoảng 100 nghìn đơn hàng thật (2016–2018) trong 8 bảng. Mục tiêu là một pipeline nhận bản trích xuất mới mỗi tháng mà mô hình phân tích vẫn luôn đúng. Dữ liệu gây khó ở ba điểm:
 
-- **11 lần nạp hằng tháng, 99.441 đơn hàng**, 0 dòng bị quarantine, mọi lần nạp đều qua kiểm tra toàn vẹn
-- **Chỉ ghi các dòng thay đổi**: lần nạp tháng cuối chạm tới 7 đơn và ghi đúng 7 dòng fact
-- **Airflow backfill** 10 tháng hoàn tất, không task nào lỗi
-- **Giao trễ kéo điểm đánh giá xuống**: đơn trễ từ 8 ngày trở lên trung bình **1,7 sao**, đơn giao sớm 4,3 sao
+| Khó khăn trong dữ liệu | Cách pipeline xử lý |
+|---|---|
+| Đơn hàng đổi trạng thái trong nhiều tuần, đánh giá đến sau khi giao | Delta `MERGE` cập nhật đơn tại chỗ, Gold chỉ ghi lại những tháng chứa đơn đó |
+| Cùng một người nhận mã khách hàng mới ở mỗi đơn, và có thể đổi địa chỉ | Khách hàng định danh bằng `customer_unique_id`, lịch sử địa chỉ lưu theo SCD Type 2 |
+| Một số dòng vi phạm quy tắc nghiệp vụ (thiếu danh mục, thanh toán không khớp) | 20 quy tắc: lỗi nặng đưa vào bảng quarantine kèm quy tắc bị vi phạm, cảnh báo được ghi log |
 
-## Kiến trúc
+## 🏗 Kiến trúc
 
-```mermaid
-flowchart LR
-    SRC["Extract hằng tháng<br/>8 file CSV"] --> BR[("Bronze<br/>chuỗi thô + metadata batch")]
-    BR --> DQ{"20 quy tắc theo dòng<br/>error / warn"}
-    DQ -- error --> QT[("Quarantine<br/>dòng lỗi + quy tắc vi phạm")]
-    DQ -- valid --> SV[("Silver<br/>8 bảng đã ép kiểu, MERGE theo khóa nghiệp vụ")]
-    SV --> DIM[("Dimension<br/>customer = SCD2")]
-    SV --> FCT[("fact_orders / fact_order_items<br/>phân vùng theo tháng, MERGE")]
-    DIM --> FCT
-    FCT --> MT[("Mart<br/>theo tháng: replaceWhere · toàn kỳ: dựng lại")]
-    FCT --> IC{"14 kiểm tra toàn vẹn"}
-    IC --> OPS[("ops: pipeline_runs, dq_results")]
-    MT --> DB["Streamlit"]
-    MT --> MG["MongoDB"]
-    FCT --> TS["Thrift Server<br/>Power BI / JDBC"]
-    AF(["Airflow<br/>hằng tháng, catchup"]) -.-> SRC
-```
+<img src=".github/assets/architecture.png" alt="Kiến trúc" width="100%">
 
-## Chạy nhanh
+| Công cụ | Vai trò |
+|---|---|
+| **PySpark + Delta Lake** | Bảng ACID trên file, `MERGE` để cập nhật, time travel để xem phiên bản cũ |
+| **Apache Airflow** | Lịch chạy hằng tháng, backfill các tháng trước, tự chạy lại khi lỗi |
+| **Streamlit** | Dashboard đọc trực tiếp bảng Gold (qua delta-rs, không cần Spark) |
+| **MongoDB** | Đưa các mart thành collection cho ứng dụng dùng |
+| **Docker Compose** | Khởi động toàn bộ hệ thống bằng một lệnh |
+| **pytest + GitHub Actions** | Unit test và chạy end-to-end trên dữ liệu thật ở mỗi lần push |
+
+## 📊 Kết quả
+
+- **Cả 11 lần nạp đều thành công**: 99.441 đơn, 0 dòng bị quarantine, mọi kiểm tra toàn vẹn đều đạt
+- **Chỉ ghi lại dữ liệu thay đổi**: lần nạp cuối chạm 7 đơn và ghi đúng 7 dòng fact
+- **Airflow backfill** từ tháng 1 đến tháng 10/2018 hoàn tất, không task nào lỗi
+- **Giao trễ kéo điểm đánh giá xuống**: đơn trễ từ 8 ngày trở lên chỉ được trung bình **1,7 sao** và 79% bị 1–2 sao; đơn giao sớm được 4,3 sao
+- **Lịch sử khách hàng**: 223 khách đặt hàng từ nhiều địa chỉ, lưu thành 96.326 phiên bản trong `dim_customer`
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Doanh thu"><br><p align="center"><b>Doanh thu</b>: doanh thu, số đơn, bang và danh mục dẫn đầu</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Giao hàng và đánh giá"><br><p align="center"><b>Giao hàng & đánh giá</b>: điểm đánh giá theo độ trễ</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Khách hàng"><br><p align="center"><b>Khách hàng</b>: phân khúc RFM và tỷ lệ quay lại theo cohort</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Lần chạy pipeline"><br><p align="center"><b>Pipeline</b>: mỗi lần nạp một dòng, kèm số dòng và thời gian</p></td>
+  </tr>
+</table>
+
+## 🚀 Chạy nhanh
+
+Chỉ cần cài [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
 cd global-ecommerce-lakehouse
-docker compose up --build        # nạp mọi tháng (~15 phút), dashboard ở http://localhost:8501
+docker compose up --build
 ```
 
-## Tài liệu
+Lệnh này tải dữ liệu, nạp đủ 11 tháng (khoảng 15 phút), đưa các mart sang MongoDB và mở dashboard tại **http://localhost:8501**. Dừng bằng `Ctrl+C`, sau đó `docker compose down`.
 
-<details>
-<summary><b>Bài toán</b></summary>
+## 🧭 Cách chạy từng phần
 
-Olist là một sàn thương mại điện tử của Brazil. Bộ dữ liệu công khai của Olist có khoảng 100 nghìn đơn hàng thật (2016–2018), nằm ở 8 bảng: đơn hàng, dòng hàng, khách hàng, thanh toán, đánh giá, sản phẩm, người bán và bảng dịch tên danh mục.
+Cài đặt cục bộ (Python 3.10/3.11 và Java 17+):
 
-Dữ liệu có đủ các vấn đề của một nguồn thật:
-- trạng thái đơn hàng còn thay đổi nhiều tuần sau khi đặt, đánh giá đến sau khi giao;
-- mỗi đơn sinh ra một customer id mới, nên cùng một người xuất hiện dưới nhiều id;
-- một số dòng vi phạm quy tắc nghiệp vụ (thiếu danh mục, tổng thanh toán không khớp, đơn đã giao nhưng không có ngày giao).
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+make install                     # hoặc: pip install -r requirements.txt -e ".[dev]"
+```
 
-Mục tiêu là một pipeline nạp dữ liệu mới mỗi tháng mà vẫn giữ mô hình phân tích luôn đúng:
-1. nạp mỗi extract hằng tháng theo kiểu **tăng dần**, cập nhật đơn đã thay đổi thay vì nhân đôi;
-2. **kiểm tra** từng dòng và tách riêng dòng lỗi kèm lý do;
-3. mô hình hóa dữ liệu thành **star schema** có lưu lịch sử khách hàng;
-4. **lập lịch** các lần nạp hằng tháng và cho phép chạy lại an toàn;
-5. **phục vụ** kết quả cho dashboard, MongoDB và công cụ BI.
-
-</details>
-
-<details>
-<summary><b>Các tầng dữ liệu</b></summary>
-
-| Tầng | Nội dung | Cách ghi |
+| Phần | Lệnh | Kết quả |
 |---|---|---|
-| Bronze | Dòng thô của từng extract dạng chuỗi, thêm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
-| Silver | 8 bảng đã ép kiểu và khử trùng lặp; dòng vi phạm quy tắc mức error vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
-| Gold | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 mart | Fact: `MERGE` trên các tháng bị ảnh hưởng; mart theo tháng: `replaceWhere`; mart toàn kỳ: dựng lại |
-| Ops | `pipeline_runs` (mỗi lần chạy một dòng, kèm thời gian) và `dq_results` (mỗi phép kiểm tra một dòng) | Append |
+| 1. Chuẩn bị dữ liệu | `python scripts/prepare_olist.py` | Tải Olist (~64 MB), tạo `data/batches/2017_12` … `2018_10` |
+| 2. Nạp một tháng | `python -m lakehouse run --batch data/batches/2018_01` | Bronze → Silver → Gold trong `lakehouse/`, in số dòng và thời gian |
+| 3. Nạp tất cả | `python -m lakehouse run --batch data/batches/*` | Nạp lần lượt; tháng đã nạp được bỏ qua |
+| 4. Lịch sử bảng | `python -m lakehouse history --table fact_orders` | Mỗi lần nạp một phiên bản Delta, kèm số liệu `MERGE` |
+| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | So trạng thái đơn lúc đầu và hiện tại |
+| 6. Dashboard | `streamlit run dashboard/app.py` | http://localhost:8501 |
+| 7. MongoDB | `docker compose up -d mongo` rồi `python -m lakehouse export-mongo` | 9 collection trong database `ecommerce` |
+| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | http://localhost:8080, DAG hằng tháng có backfill |
+| 9. Test / lint | `make test` · `make lint` | pytest (khoảng 5 phút) · ruff |
+| 10. Benchmark | `make benchmark` | Số dòng ghi và thời gian mỗi lần nạp |
+
+<details>
+<summary><b>Tùy chọn khác</b></summary>
+
+- `--force` nạp lại một batch đã xong; `--full-refresh` bắt đầu lại từ bảng rỗng.
+- Trên PowerShell, liệt kê từng thư mục batch thay vì dùng `*`.
+- Đăng nhập Airflow: user `admin`, mật khẩu in trong log dạng `Login with username: admin  password: ...`. Xóa thư mục `lakehouse/` trước nếu muốn xem DAG nạp từ đầu.
+- Cấu hình nằm trong `config/local.yaml`. Các biến `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, `MONGO_ENABLED` ghi đè file này.
+- Công cụ BI: khi có HDFS ở `localhost:9000`, chạy với `--config config/hdfs.yaml` (đăng ký bảng Gold vào Hive metastore), rồi `python scripts/start_thrift_server.py` và kết nối Power BI hoặc DBeaver tới `localhost:10001`.
 
 </details>
+
+<details>
+<summary><b>DAG Airflow</b></summary>
+
+<img src=".github/assets/airflow.gif" alt="Airflow" width="100%">
+
+</details>
+
+## 📁 Cấu trúc dự án
+
+```text
+global-ecommerce-lakehouse/
+├── src/lakehouse/
+│   ├── bronze.py              # đọc 8 file CSV của một bản trích xuất, ghi kèm thông tin batch
+│   ├── silver.py              # ép kiểu, làm sạch, khử trùng lặp, MERGE theo khóa nghiệp vụ
+│   ├── quality.py             # 20 quy tắc dòng, quarantine, 14 kiểm tra toàn vẹn Gold
+│   ├── gold/
+│   │   ├── dimensions.py      # dim sản phẩm, người bán, ngày, khách hàng SCD Type 2
+│   │   ├── facts.py           # fact_orders, fact_order_items (chỉ các tháng bị ảnh hưởng)
+│   │   ├── marts.py           # mart theo tháng và mart toàn thời gian
+│   │   └── customer_analytics.py   # phân khúc RFM, cohort
+│   ├── pipeline.py            # chạy một batch qua mọi lớp, ghi log, chống nạp trùng
+│   ├── mongo_export.py        # đưa mart sang MongoDB
+│   ├── cli.py                 # run, history, time-travel, optimize, export-mongo
+│   └── config.py, spark.py, delta_io.py   # cấu hình, Spark session, hàm Delta
+├── airflow/
+│   ├── dags/olist_lakehouse.py  # DAG hằng tháng: chờ dữ liệu → nạp → MongoDB → optimize
+│   └── Dockerfile
+├── dashboard/
+│   ├── app.py                 # dashboard Streamlit (4 tab)
+│   └── snapshot/              # bản sao 3 MB của bảng Gold cho bản demo online
+├── scripts/
+│   ├── prepare_olist.py       # tải Olist, cắt thành các bản trích xuất theo tháng
+│   ├── demo.sh                # chuẩn bị + nạp tất cả các tháng (Docker dùng)
+│   ├── benchmark.py           # số dòng ghi và thời gian mỗi lần nạp
+│   ├── export_dashboard_snapshot.py
+│   └── start_thrift_server.py # cổng JDBC/ODBC cho công cụ BI
+├── config/                    # local.yaml, hdfs.yaml
+├── tests/                     # 16 test pytest, gồm cả chạy end-to-end
+├── docker-compose.yml, Dockerfile, Makefile
+└── .github/workflows/ci.yml   # lint, test, chạy end-to-end trên dữ liệu thật
+```
+
+## 🗄 Mô hình dữ liệu
+
+| Lớp | Bảng | Cách ghi |
+|---|---|---|
+| 🟤 **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
+| ⚪ **Silver** | 8 bảng đã ép kiểu; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
+| 🟡 **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 mart | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
+| ⚙️ **Ops** | `pipeline_runs`, `dq_results` | Append |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -103,15 +183,11 @@ erDiagram
     fact_order_items }o--|| fact_orders : order_id
     fact_order_items }o--|| dim_product : product_key
     fact_order_items }o--|| dim_seller : seller_key
-    fact_order_items }o--|| dim_customer : customer_key
-    fact_order_items }o--|| dim_date : date_key
 
     fact_orders {
         string order_id PK
         date order_month "partition"
         string order_status
-        double items_value
-        double freight_value
         double payment_value
         double delivery_days
         double delay_days
@@ -121,14 +197,12 @@ erDiagram
     fact_order_items {
         string order_id PK
         int order_item_id PK
-        date order_month "partition"
         double price
         double freight_value
     }
     dim_customer {
         bigint customer_key PK
         string customer_unique_id
-        string zip_prefix
         string city
         string state
         date valid_from
@@ -137,12 +211,10 @@ erDiagram
     }
     dim_product {
         bigint product_key PK
-        string product_id
         string category
     }
     dim_seller {
         bigint seller_key PK
-        string seller_id
         string state
     }
     dim_date {
@@ -154,180 +226,32 @@ erDiagram
 </details>
 
 <details>
-<summary><b>Cấu trúc dự án</b></summary>
+<summary><b>Số dòng ghi mỗi lần nạp</b></summary>
 
-| Đường dẫn | Chức năng |
-|---|---|
-| `src/lakehouse/config.py` | Đọc `config/*.yaml` và biến môi trường; ánh xạ tên bảng sang đường dẫn lưu trữ |
-| `src/lakehouse/spark.py` | Tạo Spark session có bật Delta Lake |
-| `src/lakehouse/delta_io.py` | Hàm tiện ích đọc, ghi đè, append và `MERGE` bảng Delta |
-| `src/lakehouse/bronze.py` | Đọc 8 file CSV của một extract dạng chuỗi và append kèm metadata batch |
-| `src/lakehouse/silver.py` | Ép kiểu, làm sạch, khử trùng lặp từng bảng; định nghĩa khóa nghiệp vụ |
-| `src/lakehouse/quality.py` | 20 quy tắc theo dòng (error / warn), quarantine, 14 kiểm tra toàn vẹn tầng Gold |
-| `src/lakehouse/gold/dimensions.py` | Dimension sản phẩm, người bán, ngày; dimension khách hàng SCD Type 2 |
-| `src/lakehouse/gold/facts.py` | `fact_orders` và `fact_order_items`, chỉ MERGE các đơn và tháng bị ảnh hưởng |
-| `src/lakehouse/gold/marts.py` | Mart theo tháng (cập nhật từng tháng) và mart toàn kỳ |
-| `src/lakehouse/gold/customer_analytics.py` | Phân khúc RFM và tỷ lệ quay lại theo cohort |
-| `src/lakehouse/pipeline.py` | Chạy một batch qua mọi tầng; idempotency; ghi log lần chạy |
-| `src/lakehouse/mongo_export.py` | Đẩy các mart sang MongoDB |
-| `src/lakehouse/cli.py` | Dòng lệnh: `run`, `history`, `time-travel`, `optimize`, `export-mongo` |
-| `scripts/prepare_olist.py` | Tải Olist và cắt thành các extract hằng tháng trong `data/batches/` |
-| `scripts/demo.sh` | Chuẩn bị dữ liệu và nạp mọi extract (dùng trong Docker) |
-| `scripts/benchmark.py` | Nạp mọi extract ở chế độ tăng dần và dựng lại toàn bộ rồi so sánh |
-| `scripts/export_dashboard_snapshot.py` | Sao chép các mart Gold vào `dashboard/snapshot/` cho demo trực tuyến |
-| `scripts/start_thrift_server.py` | Bật Spark Thrift Server cho công cụ BI (JDBC/ODBC) |
-| `airflow/dags/olist_lakehouse.py` | DAG hằng tháng: chờ extract, nạp, đẩy sang MongoDB, tối ưu bảng |
-| `airflow/Dockerfile` | Image Airflow có Java và pipeline cài sẵn |
-| `dashboard/app.py` | Dashboard Streamlit (doanh số, giao hàng và đánh giá, khách hàng, pipeline và chất lượng dữ liệu) |
-| `dashboard/snapshot/` | Bản sao 3 MB của các mart Gold, dùng khi chưa có lakehouse cục bộ |
-| `config/local.yaml`, `config/hdfs.yaml` | Cấu hình chạy cục bộ và chạy trên HDFS có Hive metastore |
-| `tests/` | 16 test pytest: ép kiểu và quy tắc chất lượng, SCD2, fact, RFM, tái hiện dữ liệu, chạy end-to-end |
-| `Dockerfile`, `docker-compose.yml` | Container pipeline, dashboard, MongoDB và (tùy chọn) Airflow |
-| `Makefile` | Lệnh tắt: `install`, `data`, `demo`, `dashboard`, `test`, `lint`, `benchmark` |
+`make benchmark`, Spark local mode, 4 vCPU.
+
+| Batch | Đơn bị chạm | Tháng bị chạm | Dòng fact được ghi | Thời gian Gold |
+|---|---:|---:|---:|---:|
+| 2017_12 (lịch sử) | 45.430 | 15 | 96.664 | 39 s |
+| 2018_01 | 9.896 | 4 | 18.103 | 37 s |
+| 2018_02 | 10.119 | 6 | 17.791 | 39 s |
+| 2018_03 | 11.321 | 5 | 19.536 | 40 s |
+| 2018_04 | 10.928 | 6 | 18.903 | 41 s |
+| 2018_05 | 10.114 | 6 | 18.037 | 40 s |
+| 2018_06 | 8.705 | 5 | 15.782 | 42 s |
+| 2018_07 | 8.178 | 6 | 15.259 | 39 s |
+| 2018_08 | 9.070 | 5 | 16.303 | 40 s |
+| 2018_09 | 72 | 5 | 73 | 41 s |
+| 2018_10 | 7 | 4 | 7 | 44 s |
 
 </details>
 
-<details>
-<summary><b>Hướng dẫn chạy từng phần</b></summary>
+## ⚠ Hạn chế
 
-Có hai cách: **Docker** (không cần cài gì thêm) hoặc **Python cục bộ** (Python 3.10/3.11 và Java 17 trở lên).
-
-#### 1. Chạy toàn bộ bằng Docker
-
-```bash
-git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
-cd global-ecommerce-lakehouse
-docker compose up --build
-```
-
-Lệnh này tải dữ liệu, nạp cả 11 tháng (khoảng 15 phút), đẩy các mart sang MongoDB và bật dashboard ở http://localhost:8501. Dừng bằng `Ctrl+C`, rồi chạy `docker compose down`.
-
-#### 2. Cài đặt cục bộ
-
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-make install                       # hoặc: pip install -r requirements.txt -e ".[dev]"
-```
-
-#### 3. Chuẩn bị dữ liệu
-
-```bash
-python scripts/prepare_olist.py    # tải Olist (~64 MB) vào data/raw/, tạo data/batches/2017_12 ... 2018_10
-```
-
-#### 4. Chạy pipeline
-
-```bash
-python -m lakehouse run --batch data/batches/2017_12    # nạp lịch sử
-python -m lakehouse run --batch data/batches/2018_01    # nạp một tháng
-python -m lakehouse run --batch data/batches/2018_*     # các tháng còn lại theo thứ tự; tháng đã nạp được bỏ qua (glob của bash; trên PowerShell liệt kê từng thư mục)
-```
-
-Mỗi lần chạy in ra số dòng nhận vào, số dòng MERGE, số dòng bị quarantine và thời gian từng tầng. Bảng được ghi vào `lakehouse/`. `--force` nạp lại một batch, `--full-refresh` bắt đầu từ bảng rỗng.
-
-#### 5. Xem các bảng Delta
-
-```bash
-python -m lakehouse history --table fact_orders                    # mỗi lần nạp một phiên bản, kèm số liệu MERGE
-python -m lakehouse time-travel --table silver_orders --version 0  # trạng thái đơn hàng lúc đầu so với hiện tại
-python -m lakehouse optimize                                       # gộp file nhỏ và Z-order bảng fact
-```
-
-#### 6. Dashboard
-
-```bash
-streamlit run dashboard/app.py     # http://localhost:8501
-```
-
-Dashboard đọc `lakehouse/` nếu đã chạy pipeline, nếu chưa thì đọc bản snapshot trong `dashboard/snapshot/`. Bản trực tuyến: https://olist-lakehouse-demo.streamlit.app.
-
-#### 7. MongoDB
-
-```bash
-docker compose up -d mongo                                  # hoặc MongoDB bất kỳ ở localhost:27017
-python -m lakehouse export-mongo                            # ghi 9 collection vào database "ecommerce"
-docker compose exec mongo mongosh ecommerce --eval "db.getCollectionNames()"
-```
-
-#### 8. Airflow
-
-```bash
-docker compose --profile airflow up --build airflow mongo
-```
-
-Mở http://localhost:8080 (user `admin`, mật khẩu in trong log ở dòng `Login with username: admin  password: ...`). DAG `olist_lakehouse_monthly` backfill từ tháng 1 đến tháng 10/2018, mỗi lần một tháng. Xóa thư mục `lakehouse/` trước nếu muốn xem nạp lại từ đầu.
-
-#### 9. Kiểm thử và lint
-
-```bash
-make test     # pytest, khoảng 5 phút (Spark)
-make lint     # ruff check + kiểm tra format
-```
-
-#### 10. Benchmark
-
-```bash
-make benchmark    # nạp toàn bộ hai lần (tăng dần và dựng lại), khoảng 30 phút, in ra bảng ở trên
-```
-
-#### 11. Công cụ BI (tùy chọn)
-
-Khi có HDFS ở `localhost:9000`, chạy pipeline với `--config config/hdfs.yaml` (đăng ký các bảng Gold vào Hive metastore), sau đó chạy `python scripts/start_thrift_server.py` và kết nối Power BI hoặc DBeaver tới `localhost:10001`.
-
-**Cấu hình** nằm trong `config/local.yaml`. `gold.mode: full` chuyển sang dựng lại toàn bộ; các biến môi trường `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, `MONGO_ENABLED` ghi đè file cấu hình.
-
-</details>
-
-<details>
-<summary><b>Airflow</b></summary>
-
-![Airflow](.github/assets/airflow.gif)
-
-```bash
-docker compose --profile airflow up --build airflow mongo
-```
-
-Mở http://localhost:8080 (user `admin`, mật khẩu in trong log ở dòng `Login with username: admin  password: ...`). DAG `olist_lakehouse_monthly` backfill từ tháng 1 đến tháng 10/2018, mỗi lần một tháng. Xóa thư mục `lakehouse/` trước nếu muốn xem nạp lại từ đầu.
-
-</details>
-
-<details>
-<summary><b>Benchmark</b></summary>
-
-Số dòng fact được ghi và thời gian Gold mỗi lần nạp, ở chế độ tăng dần và dựng lại toàn bộ (`make benchmark`, Spark chế độ local, 4 vCPU).
-
-| Batch | Số đơn bị ảnh hưởng | Số tháng bị ảnh hưởng | Dòng fact phải ghi, full | Dòng fact phải ghi, incremental | Thời gian Gold, full | Thời gian Gold, incremental |
-|---|---|---|---|---|---|---|
-| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
-| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
-| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
-| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
-| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
-| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
-| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
-| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
-| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
-| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
-| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
-
-</details>
-
-<details>
-<summary><b>Giới hạn</b></summary>
-
-- Chạy trên một máy (Spark chế độ local).
-- Các mart toàn kỳ (RFM, cohort, người bán) vẫn được dựng lại mỗi lần nạp.
-- Extract hằng tháng được tái hiện từ một snapshot nên không có các trạng thái trung gian của đơn hàng.
-
-</details>
-
-## Công nghệ
-
-PySpark · Delta Lake · Apache Airflow · Streamlit · MongoDB · Docker Compose · pytest · GitHub Actions
+- Chạy trên một máy (Spark local mode).
+- Các mart toàn thời gian (RFM, cohort, người bán) vẫn tính lại ở mỗi lần nạp.
+- Các bản trích xuất tháng được dựng lại từ một snapshot, nên không có các trạng thái trung gian của đơn.
 
 ## Giấy phép
 
-Olist Brazilian E-commerce Public Dataset ([olist/work-at-olist-data](https://github.com/olist/work-at-olist-data)), phát hành theo giấy phép [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Dữ liệu được tải khi chạy; `dashboard/snapshot` chỉ giữ bản sao 3 MB của các mart Gold và log chạy để phục vụ demo trực tuyến.
-
-Mã nguồn: [MIT](LICENSE).
+Mã nguồn: [MIT](LICENSE). Dữ liệu: [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), được tải khi chạy; `dashboard/snapshot` giữ bản sao 3 MB của bảng Gold cho bản demo online.

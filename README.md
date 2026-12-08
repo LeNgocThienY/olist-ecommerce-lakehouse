@@ -1,97 +1,177 @@
+<div align="center">
+
 # Olist E-commerce Lakehouse
 
+**An incremental data lakehouse for 100k real Brazilian e-commerce orders**<br>
+Monthly loads through Bronze, Silver and Gold Delta tables, with data quality checks, a star schema and an Airflow schedule.
+
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11-blue)
-![Spark](https://img.shields.io/badge/Apache%20Spark-3.5-E25A1C)
-![Delta Lake](https://img.shields.io/badge/Delta%20Lake-3.2-00ADD4)
-![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Spark](https://img.shields.io/badge/PySpark-3.5-E25A1C?logo=apachespark&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta_Lake-3.2-00ADD4)
+![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE?logo=apacheairflow&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-7-47A248?logo=mongodb&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-An incremental data lakehouse for Brazilian e-commerce orders, built with PySpark, Delta Lake and Airflow.
+[**Live dashboard**](https://olist-lakehouse-demo.streamlit.app) · [Quick start](#-quick-start) · [Tiếng Việt](README.vi.md)
 
-**English** · [Tiếng Việt](README.vi.md) · **[Live dashboard](https://olist-lakehouse-demo.streamlit.app)**
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="90%">
 
-![Dashboard](.github/assets/dashboard.gif)
+<table>
+  <tr>
+    <td align="center"><h2>99,441</h2>orders loaded</td>
+    <td align="center"><h2>11</h2>monthly loads</td>
+    <td align="center"><h2>20</h2>row quality rules</td>
+    <td align="center"><h2>14</h2>checks after each load</td>
+    <td align="center"><h2>16</h2>automated tests</td>
+  </tr>
+</table>
 
-## Overview
+</div>
 
-The pipeline loads monthly extracts of the [Olist dataset](https://github.com/olist/work-at-olist-data) (≈100k real orders, 8 source tables) through Bronze, Silver and Gold Delta tables. It updates orders that change after they are placed, quarantines invalid rows, keeps customer history in a star schema, and serves the results to a dashboard, MongoDB and BI tools on a monthly Airflow schedule.
+## Contents
 
-## Features
+[Problem](#-problem) · [Architecture](#-architecture) · [Results](#-results) · [Quick start](#-quick-start) · [How to run each part](#-how-to-run-each-part) · [Project structure](#-project-structure) · [Data model](#-data-model) · [Limitations](#-limitations)
 
-- **Incremental loads**: Delta `MERGE` on business keys; Gold is recomputed only for the orders and months a batch touches
-- **Data quality**: 20 row rules, a quarantine table with the failed rules, 14 integrity checks after every load
-- **Dimensional model**: order and order-item facts partitioned by month, SCD Type 2 customer dimension
-- **Orchestration**: monthly Airflow DAG with backfill; loads are idempotent, so any month can be re-run
-- **Serving**: Streamlit dashboard, MongoDB collections, Spark Thrift Server for BI tools
-- **Testing**: 16 pytest tests and a GitHub Actions pipeline that loads real data on every push
+## 🎯 Problem
 
-## Results
+[Olist](https://github.com/olist/work-at-olist-data) is a Brazilian marketplace that published about 100k real orders (2016–2018) in 8 tables. The goal is a pipeline that takes a new extract every month and keeps an analytics model correct. The data makes that harder in three ways:
 
-- **11 monthly loads, 99,441 orders**, 0 rows quarantined, every load passing its integrity checks
-- **Only changed rows are written**: the last monthly load touches 7 orders and writes 7 fact rows
-- **Airflow backfill** of 10 months completed with no failed task
-- **Late delivery drives bad reviews**: orders 8+ days late average **1.7 stars**, early ones 4.3
+| Challenge in the data | How the pipeline handles it |
+|---|---|
+| An order changes status for weeks, and its review arrives after delivery | Delta `MERGE` updates the order in place, and only the months it belongs to are rewritten in Gold |
+| The same person gets a new customer id on every order, and can move | Customers are keyed by `customer_unique_id`, with address history kept as SCD Type 2 |
+| Some rows break business rules (missing category, payments that do not add up) | 20 row rules: errors go to a quarantine table with the failed rule, warnings are logged |
 
-## Architecture
+## 🏗 Architecture
 
-```mermaid
-flowchart LR
-    SRC["Monthly extracts<br/>8 CSV files each"] --> BR[("Bronze<br/>raw strings + batch metadata")]
-    BR --> DQ{"20 row rules<br/>error / warn"}
-    DQ -- error --> QT[("Quarantine<br/>row + failed rules")]
-    DQ -- valid --> SV[("Silver<br/>8 typed tables, MERGE on business keys")]
-    SV --> DIM[("Dimensions<br/>customer = SCD2")]
-    SV --> FCT[("fact_orders / fact_order_items<br/>partitioned by month, MERGE")]
-    DIM --> FCT
-    FCT --> MT[("Marts<br/>monthly: replaceWhere · all-time: rebuilt")]
-    FCT --> IC{"14 integrity checks"}
-    IC --> OPS[("ops: pipeline_runs, dq_results")]
-    MT --> DB["Streamlit"]
-    MT --> MG["MongoDB"]
-    FCT --> TS["Thrift Server<br/>Power BI / JDBC"]
-    AF(["Airflow<br/>monthly, catchup"]) -.-> SRC
-```
+<img src=".github/assets/architecture.png" alt="Architecture" width="100%">
 
-## Getting started
+| Tool | Why it is used |
+|---|---|
+| **PySpark + Delta Lake** | ACID tables on files, `MERGE` for updates, time travel to see earlier versions |
+| **Apache Airflow** | Monthly schedule, backfill of past months, retries |
+| **Streamlit** | Dashboard that reads the Gold tables directly (via delta-rs, no Spark needed) |
+| **MongoDB** | Marts published as collections for applications |
+| **Docker Compose** | The whole stack starts with one command |
+| **pytest + GitHub Actions** | Unit tests and an end-to-end load of real data on every push |
+
+## 📊 Results
+
+- **All 11 loads succeeded**: 99,441 orders, 0 rows quarantined, every integrity check passed
+- **Only changed data is rewritten**: the last load touches 7 orders and writes 7 fact rows
+- **Airflow backfill** of January to October 2018 finished with no failed task
+- **Late delivery drives bad reviews**: orders 8+ days late average **1.7 stars** and 79% of them get 1 or 2 stars; early orders average 4.3
+- **Customer history**: 223 customers ordered from more than one address, kept as 96,326 versions in `dim_customer`
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Sales"><br><p align="center"><b>Sales</b>: revenue, orders, top states and categories</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-delivery.png" alt="Delivery and reviews"><br><p align="center"><b>Delivery & reviews</b>: review score by delivery delay</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/assets/dashboard-customers.png" alt="Customers"><br><p align="center"><b>Customers</b>: RFM segments and cohort retention</p></td>
+    <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Pipeline runs"><br><p align="center"><b>Pipeline</b>: one row per load, with rows and timings</p></td>
+  </tr>
+</table>
+
+## 🚀 Quick start
+
+Requires only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
 cd global-ecommerce-lakehouse
-docker compose up --build        # loads all months (~15 min), dashboard on http://localhost:8501
+docker compose up --build
 ```
 
-## Documentation
+This downloads the data, loads all 11 months (about 15 minutes), publishes the marts to MongoDB and opens the dashboard on **http://localhost:8501**. Stop with `Ctrl+C`, then `docker compose down`.
 
-<details>
-<summary><b>Problem</b></summary>
+## 🧭 How to run each part
 
-Olist is a Brazilian marketplace. Its public dataset holds about 100k real orders (2016–2018) spread over 8 tables: orders, order items, customers, payments, reviews, products, sellers and a category translation.
+Local setup (Python 3.10/3.11 and Java 17+):
 
-The data arrives with the usual problems of a real source:
-- an order keeps changing status for weeks after it is placed, and its review arrives after delivery;
-- every order gets a new customer id, so the same person appears under many ids;
-- some rows break business rules (missing categories, payments that do not add up, delivered orders without a delivery date).
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+make install                     # or: pip install -r requirements.txt -e ".[dev]"
+```
 
-The goal is a pipeline that loads new data every month and keeps an analytics model correct as it does:
-1. load each monthly extract **incrementally**, updating changed orders instead of duplicating them;
-2. **validate** every row and keep bad rows aside with the reason;
-3. model the data as a **star schema** that keeps customer history;
-4. **schedule** the monthly loads and make re-runs safe;
-5. **serve** the results to a dashboard, MongoDB and BI tools.
-
-</details>
-
-<details>
-<summary><b>Data layers</b></summary>
-
-| Layer | Content | How it is written |
+| Part | Command | Result |
 |---|---|---|
-| Bronze | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
-| Silver | 8 typed and de-duplicated tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
-| Gold | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 marts | Facts: `MERGE` on the touched months; monthly marts: `replaceWhere`; all-time marts: rebuilt |
-| Ops | `pipeline_runs` (one row per run, with timings) and `dq_results` (one row per check) | Append |
+| 1. Prepare data | `python scripts/prepare_olist.py` | Downloads Olist (~64 MB) and writes `data/batches/2017_12` … `2018_10` |
+| 2. Load one month | `python -m lakehouse run --batch data/batches/2018_01` | Bronze → Silver → Gold in `lakehouse/`, prints rows and timings |
+| 3. Load all months | `python -m lakehouse run --batch data/batches/*` | Loads in order; finished months are skipped |
+| 4. Table history | `python -m lakehouse history --table fact_orders` | One Delta version per load, with `MERGE` metrics |
+| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | Order statuses then vs now |
+| 6. Dashboard | `streamlit run dashboard/app.py` | http://localhost:8501 |
+| 7. MongoDB | `docker compose up -d mongo` then `python -m lakehouse export-mongo` | 9 collections in the `ecommerce` database |
+| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | http://localhost:8080, monthly DAG with backfill |
+| 9. Tests / lint | `make test` · `make lint` | pytest (about 5 minutes) · ruff |
+| 10. Benchmark | `make benchmark` | Rows written and time per load |
+
+<details>
+<summary><b>More options</b></summary>
+
+- `--force` reloads a finished batch; `--full-refresh` starts from empty tables.
+- In PowerShell, list batch folders one by one instead of using `*`.
+- Airflow login: user `admin`, password printed in the log as `Login with username: admin  password: ...`. Delete `lakehouse/` first to watch the DAG load from scratch.
+- Settings are in `config/local.yaml`. `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI` and `MONGO_ENABLED` override the file.
+- BI tools: with HDFS on `localhost:9000`, run with `--config config/hdfs.yaml` (registers the Gold tables in a Hive metastore), then `python scripts/start_thrift_server.py` and connect Power BI or DBeaver to `localhost:10001`.
 
 </details>
+
+<details>
+<summary><b>Airflow DAG</b></summary>
+
+<img src=".github/assets/airflow.gif" alt="Airflow" width="100%">
+
+</details>
+
+## 📁 Project structure
+
+```text
+global-ecommerce-lakehouse/
+├── src/lakehouse/
+│   ├── bronze.py              # read the 8 CSV files of an extract, append with batch metadata
+│   ├── silver.py              # type, clean and de-duplicate each entity, MERGE on business keys
+│   ├── quality.py             # 20 row rules, quarantine, 14 Gold integrity checks
+│   ├── gold/
+│   │   ├── dimensions.py      # product, seller, date, SCD Type 2 customer
+│   │   ├── facts.py           # fact_orders, fact_order_items (only affected months)
+│   │   ├── marts.py           # monthly and all-time marts
+│   │   └── customer_analytics.py   # RFM segments, cohort retention
+│   ├── pipeline.py            # one batch through all layers, run log, idempotency
+│   ├── mongo_export.py        # publish marts to MongoDB
+│   ├── cli.py                 # run, history, time-travel, optimize, export-mongo
+│   └── config.py, spark.py, delta_io.py   # settings, Spark session, Delta helpers
+├── airflow/
+│   ├── dags/olist_lakehouse.py  # monthly DAG: wait → load → MongoDB → optimize
+│   └── Dockerfile
+├── dashboard/
+│   ├── app.py                 # Streamlit dashboard (4 tabs)
+│   └── snapshot/              # 3 MB copy of the Gold tables for the online demo
+├── scripts/
+│   ├── prepare_olist.py       # download Olist, cut into monthly extracts
+│   ├── demo.sh                # prepare + load all months (used by Docker)
+│   ├── benchmark.py           # rows written and time per load
+│   ├── export_dashboard_snapshot.py
+│   └── start_thrift_server.py # JDBC/ODBC endpoint for BI tools
+├── config/                    # local.yaml, hdfs.yaml
+├── tests/                     # 16 pytest tests, incl. end-to-end loads
+├── docker-compose.yml, Dockerfile, Makefile
+└── .github/workflows/ci.yml   # lint, tests, end-to-end run on real data
+```
+
+## 🗄 Data model
+
+| Layer | Tables | Write mode |
+|---|---|---|
+| 🟤 **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
+| ⚪ **Silver** | 8 typed tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
+| 🟡 **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 marts | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
+| ⚙️ **Ops** | `pipeline_runs`, `dq_results` | Append |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -103,15 +183,11 @@ erDiagram
     fact_order_items }o--|| fact_orders : order_id
     fact_order_items }o--|| dim_product : product_key
     fact_order_items }o--|| dim_seller : seller_key
-    fact_order_items }o--|| dim_customer : customer_key
-    fact_order_items }o--|| dim_date : date_key
 
     fact_orders {
         string order_id PK
         date order_month "partition"
         string order_status
-        double items_value
-        double freight_value
         double payment_value
         double delivery_days
         double delay_days
@@ -121,14 +197,12 @@ erDiagram
     fact_order_items {
         string order_id PK
         int order_item_id PK
-        date order_month "partition"
         double price
         double freight_value
     }
     dim_customer {
         bigint customer_key PK
         string customer_unique_id
-        string zip_prefix
         string city
         string state
         date valid_from
@@ -137,12 +211,10 @@ erDiagram
     }
     dim_product {
         bigint product_key PK
-        string product_id
         string category
     }
     dim_seller {
         bigint seller_key PK
-        string seller_id
         string state
     }
     dim_date {
@@ -154,180 +226,32 @@ erDiagram
 </details>
 
 <details>
-<summary><b>Project structure</b></summary>
+<summary><b>Rows written per load</b></summary>
 
-| Path | Purpose |
-|---|---|
-| `src/lakehouse/config.py` | Reads `config/*.yaml` and environment overrides; maps table names to storage paths |
-| `src/lakehouse/spark.py` | Builds the Spark session with Delta Lake enabled |
-| `src/lakehouse/delta_io.py` | Helpers for Delta reads, overwrites, appends and `MERGE` |
-| `src/lakehouse/bronze.py` | Reads the 8 CSV files of an extract as strings and appends them with batch metadata |
-| `src/lakehouse/silver.py` | Types, cleans and de-duplicates each entity; defines business keys |
-| `src/lakehouse/quality.py` | 20 row rules (error / warn), quarantine, 14 Gold integrity checks |
-| `src/lakehouse/gold/dimensions.py` | Product, seller and date dimensions; SCD Type 2 customer dimension |
-| `src/lakehouse/gold/facts.py` | `fact_orders` and `fact_order_items`, merged only for the affected orders and months |
-| `src/lakehouse/gold/marts.py` | Monthly marts (refreshed per month) and all-time marts |
-| `src/lakehouse/gold/customer_analytics.py` | RFM segmentation and cohort retention |
-| `src/lakehouse/pipeline.py` | Runs one batch through all layers; idempotency; run log |
-| `src/lakehouse/mongo_export.py` | Publishes the marts to MongoDB |
-| `src/lakehouse/cli.py` | Command line: `run`, `history`, `time-travel`, `optimize`, `export-mongo` |
-| `scripts/prepare_olist.py` | Downloads Olist and cuts it into monthly extracts in `data/batches/` |
-| `scripts/demo.sh` | Prepares the data and loads every extract (used by Docker) |
-| `scripts/benchmark.py` | Loads all extracts in incremental and in full mode and compares them |
-| `scripts/export_dashboard_snapshot.py` | Copies the Gold marts into `dashboard/snapshot/` for the online demo |
-| `scripts/start_thrift_server.py` | Starts a Spark Thrift Server for BI tools (JDBC/ODBC) |
-| `airflow/dags/olist_lakehouse.py` | Monthly DAG: wait for the extract, load, publish to MongoDB, optimize |
-| `airflow/Dockerfile` | Airflow image with Java and the pipeline installed |
-| `dashboard/app.py` | Streamlit dashboard (sales, delivery and reviews, customers, pipeline and data quality) |
-| `dashboard/snapshot/` | 3 MB copy of the Gold marts, used when no local lakehouse exists |
-| `config/local.yaml`, `config/hdfs.yaml` | Settings for a local run and for HDFS with a Hive metastore |
-| `tests/` | 16 pytest tests: typing and quality rules, SCD2, facts, RFM, data replay, end-to-end runs |
-| `Dockerfile`, `docker-compose.yml` | Pipeline, dashboard, MongoDB and (optional) Airflow containers |
-| `Makefile` | Shortcuts: `install`, `data`, `demo`, `dashboard`, `test`, `lint`, `benchmark` |
+`make benchmark`, Spark local mode, 4 vCPUs.
+
+| Batch | Orders touched | Months touched | Fact rows written | Gold time |
+|---|---:|---:|---:|---:|
+| 2017_12 (history) | 45,430 | 15 | 96,664 | 39 s |
+| 2018_01 | 9,896 | 4 | 18,103 | 37 s |
+| 2018_02 | 10,119 | 6 | 17,791 | 39 s |
+| 2018_03 | 11,321 | 5 | 19,536 | 40 s |
+| 2018_04 | 10,928 | 6 | 18,903 | 41 s |
+| 2018_05 | 10,114 | 6 | 18,037 | 40 s |
+| 2018_06 | 8,705 | 5 | 15,782 | 42 s |
+| 2018_07 | 8,178 | 6 | 15,259 | 39 s |
+| 2018_08 | 9,070 | 5 | 16,303 | 40 s |
+| 2018_09 | 72 | 5 | 73 | 41 s |
+| 2018_10 | 7 | 4 | 7 | 44 s |
 
 </details>
 
-<details>
-<summary><b>How to run each part</b></summary>
-
-Two options: **Docker** (nothing else to install) or **local Python** (Python 3.10/3.11 and Java 17+).
-
-#### 1. Everything with Docker
-
-```bash
-git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
-cd global-ecommerce-lakehouse
-docker compose up --build
-```
-
-This downloads the data, loads all 11 months (about 15 minutes), publishes the marts to MongoDB and starts the dashboard on http://localhost:8501. Stop with `Ctrl+C`, then `docker compose down`.
-
-#### 2. Local setup
-
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-make install                       # or: pip install -r requirements.txt -e ".[dev]"
-```
-
-#### 3. Prepare the data
-
-```bash
-python scripts/prepare_olist.py    # downloads Olist (~64 MB) into data/raw/, writes data/batches/2017_12 ... 2018_10
-```
-
-#### 4. Run the pipeline
-
-```bash
-python -m lakehouse run --batch data/batches/2017_12    # history load
-python -m lakehouse run --batch data/batches/2018_01    # one monthly load
-python -m lakehouse run --batch data/batches/2018_*     # remaining months in order; loaded ones are skipped (bash glob; in PowerShell list the folders)
-```
-
-Each run prints the rows landed, merged and quarantined, and the time of each layer. Tables are written to `lakehouse/`. `--force` reloads a batch, `--full-refresh` starts from empty tables.
-
-#### 5. Inspect the Delta tables
-
-```bash
-python -m lakehouse history --table fact_orders                    # one version per load, with MERGE metrics
-python -m lakehouse time-travel --table silver_orders --version 0  # order statuses then vs now
-python -m lakehouse optimize                                       # compact and Z-order the facts
-```
-
-#### 6. Dashboard
-
-```bash
-streamlit run dashboard/app.py     # http://localhost:8501
-```
-
-It reads `lakehouse/` if a run exists, otherwise the snapshot in `dashboard/snapshot/`. Online version: https://olist-lakehouse-demo.streamlit.app.
-
-#### 7. MongoDB
-
-```bash
-docker compose up -d mongo                                  # or any MongoDB on localhost:27017
-python -m lakehouse export-mongo                            # writes 9 collections to the "ecommerce" database
-docker compose exec mongo mongosh ecommerce --eval "db.getCollectionNames()"
-```
-
-#### 8. Airflow
-
-```bash
-docker compose --profile airflow up --build airflow mongo
-```
-
-Open http://localhost:8080 (user `admin`, password printed in the log as `Login with username: admin  password: ...`). The DAG `olist_lakehouse_monthly` backfills January to October 2018, one month at a time. Delete `lakehouse/` first to watch it load from scratch.
-
-#### 9. Tests and lint
-
-```bash
-make test     # pytest, about 5 minutes (Spark)
-make lint     # ruff check + format check
-```
-
-#### 10. Benchmark
-
-```bash
-make benchmark    # loads everything twice (incremental and full), about 30 minutes, prints the table above
-```
-
-#### 11. BI tools (optional)
-
-With HDFS on `localhost:9000`, run the pipeline with `--config config/hdfs.yaml` (it registers the Gold tables in a Hive metastore), then `python scripts/start_thrift_server.py` and connect Power BI or DBeaver to `localhost:10001`.
-
-**Settings** are in `config/local.yaml`. `gold.mode: full` switches to full rebuilds; `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI` and `MONGO_ENABLED` override the file.
-
-</details>
-
-<details>
-<summary><b>Airflow</b></summary>
-
-![Airflow](.github/assets/airflow.gif)
-
-```bash
-docker compose --profile airflow up --build airflow mongo
-```
-
-Open http://localhost:8080 (user `admin`, password printed in the log as `Login with username: admin  password: ...`). The DAG `olist_lakehouse_monthly` backfills January to October 2018, one month at a time. Delete `lakehouse/` first to watch it load from scratch.
-
-</details>
-
-<details>
-<summary><b>Benchmark</b></summary>
-
-Fact rows written and Gold time per load, incremental mode and full rebuild (`make benchmark`, Spark local mode, 4 vCPUs).
-
-| Batch | Orders touched | Months touched | Fact rows written, full | Fact rows written, incremental | Gold time, full | Gold time, incremental |
-|---|---|---|---|---|---|---|
-| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
-| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
-| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
-| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
-| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
-| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
-| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
-| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
-| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
-| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
-| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
-
-</details>
-
-<details>
-<summary><b>Limitations</b></summary>
+## ⚠ Limitations
 
 - Runs on a single machine (Spark local mode).
-- All-time marts (RFM, cohorts, sellers) are still rebuilt on every load.
-- Monthly extracts are replayed from a snapshot, so intermediate order statuses are not available.
-
-</details>
-
-## Tech stack
-
-PySpark · Delta Lake · Apache Airflow · Streamlit · MongoDB · Docker Compose · pytest · GitHub Actions
+- All-time marts (RFM, cohorts, sellers) are rebuilt on every load.
+- Monthly extracts are replayed from one snapshot, so intermediate order statuses are not available.
 
 ## License
 
-Olist Brazilian E-commerce Public Dataset ([olist/work-at-olist-data](https://github.com/olist/work-at-olist-data)), published under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). It is downloaded at run time; `dashboard/snapshot` keeps a 3 MB copy of the Gold marts and run logs for the online demo.
-
-Code: [MIT](LICENSE).
+Code: [MIT](LICENSE). Data: [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded at run time; `dashboard/snapshot` keeps a 3 MB copy of the Gold tables for the online demo.
