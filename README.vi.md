@@ -1,6 +1,6 @@
 # Olist E-commerce Lakehouse
 
-Pipeline xử lý theo lô, biến dữ liệu thô hằng tháng của một sàn thương mại điện tử Brazil (100 nghìn đơn hàng thật) thành star schema đã được kiểm thử, phục vụ phân tích doanh thu, giao hàng và khách hàng.
+Pipeline xử lý theo lô hằng tháng, nạp 100 nghìn đơn hàng thật của một sàn thương mại điện tử Brazil vào star schema đã kiểm thử, phục vụ phân tích doanh thu và giao hàng.
 
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -29,33 +29,33 @@ Pipeline xử lý theo lô, biến dữ liệu thô hằng tháng của một s�
 
 ## Bài toán
 
-[Olist](https://github.com/olist/work-at-olist-data) là một sàn thương mại điện tử Brazil. Bộ dữ liệu công khai của họ có khoảng 100 nghìn đơn hàng (2016–2018) trong 8 bảng. Ở đây dữ liệu được dựng lại thành **11 bản trích xuất hằng tháng**, giống cách một hệ thống nguồn gửi dữ liệu.
+[Olist](https://github.com/olist/work-at-olist-data) công bố khoảng 100 nghìn đơn hàng từ 2016 đến 2018 trong 8 bảng. Dự án dựng lại dữ liệu thành 11 bản trích xuất hằng tháng và nạp từng bản khi nó đến.
 
-- **Nguồn:** 8 file CSV mỗi tháng (đơn hàng, sản phẩm trong đơn, thanh toán, đánh giá, khách hàng, sản phẩm, người bán, danh mục)
-- **Người dùng dữ liệu:** dashboard doanh thu và giao hàng, nhà phân tích dùng SQL/BI, ứng dụng đọc MongoDB
-- **Mục tiêu:** nạp mỗi tháng khi dữ liệu đến và giữ các bảng phân tích luôn đúng dù dữ liệu nguồn liên tục thay đổi
+- **Nguồn:** 8 file CSV mỗi tháng, gồm đơn hàng, sản phẩm trong đơn, thanh toán, đánh giá, khách hàng, sản phẩm, người bán và danh mục.
+- **Người dùng dữ liệu:** Dashboard Streamlit, công cụ SQL và BI, ứng dụng đọc MongoDB.
+- **Mục tiêu:** Giữ các bảng phân tích luôn đúng dù dữ liệu nguồn liên tục thay đổi.
 
-| Đặc điểm của dữ liệu nguồn | Cách pipeline xử lý |
+| Đặc điểm dữ liệu nguồn | Cách pipeline xử lý |
 |---|---|
-| Đơn hàng đổi trạng thái trong nhiều tuần, đánh giá đến sau khi giao | Delta `MERGE` cập nhật đơn tại chỗ; Gold chỉ tính lại các đơn và tháng liên quan |
-| Cùng một người nhận mã khách hàng mới ở mỗi đơn, và có thể đổi địa chỉ | Khách hàng định danh bằng `customer_unique_id`, lịch sử địa chỉ lưu theo SCD Type 2 |
-| Một số dòng vi phạm quy tắc nghiệp vụ (thiếu danh mục, thanh toán không khớp) | 20 quy tắc: lỗi nặng đưa vào bảng quarantine kèm quy tắc bị vi phạm, cảnh báo được ghi log |
+| Đơn hàng đổi trạng thái trong nhiều tuần, đánh giá đến sau khi giao. | Delta `MERGE` cập nhật từng đơn tại chỗ, Gold chỉ tính lại các tháng bị ảnh hưởng. |
+| Mỗi đơn có một mã khách hàng mới, và khách có thể đổi địa chỉ. | Khách hàng định danh bằng `customer_unique_id`, lịch sử địa chỉ lưu theo SCD Type 2. |
+| Một số dòng vi phạm quy tắc nghiệp vụ. | 20 quy tắc đưa dòng lỗi vào bảng quarantine và ghi lại cảnh báo. |
 
 ## Kết quả
 
-**Pipeline**
+### Pipeline
 
-| Pipeline làm được gì | Bằng chứng |
+| Khả năng | Bằng chứng |
 |---|---|
-| Nạp đủ mọi bản trích xuất hằng tháng | 11 / 11 lần nạp thành công, 99.441 đơn |
-| Chặn dữ liệu lỗi trước khi vào phân tích | 20 quy tắc trên mọi dòng; cảnh báo được ghi lại (ví dụ 610 sản phẩm thiếu danh mục) |
-| Giữ star schema nhất quán | 14 / 14 kiểm tra toàn vẹn đạt sau mỗi lần nạp: số dòng, khóa không trùng, không có khóa mồ côi |
-| Chỉ ghi lại phần thay đổi | Lần nạp cuối: 7 đơn thay đổi, ghi đúng 7 dòng fact |
-| Chạy lại an toàn | Tháng đã nạp được bỏ qua; `--force` nạp lại mà không tạo dữ liệu trùng |
-| Giữ lịch sử địa chỉ khách hàng | 223 khách đổi địa chỉ; 96.326 phiên bản trong `dim_customer` (SCD Type 2) |
-| Chạy theo lịch | Airflow backfill tháng 1 đến tháng 10/2018: 10 / 10 tháng, không task nào lỗi |
+| Nạp đủ mọi bản trích xuất hằng tháng. | 11/11 lần nạp thành công, tổng cộng 99.441 đơn. |
+| Chặn dữ liệu lỗi trước khi vào phân tích. | Mọi dòng đều qua 20 quy tắc. Cảnh báo được ghi lại, ví dụ 610 sản phẩm thiếu danh mục. |
+| Giữ star schema nhất quán. | Cả 14 kiểm tra toàn vẹn đều đạt sau mỗi lần nạp. |
+| Chỉ ghi lại phần thay đổi. | Lần nạp cuối có 7 đơn thay đổi và ghi đúng 7 dòng fact. |
+| Chạy lại an toàn. | Tháng đã nạp được bỏ qua, `--force` nạp lại mà không tạo dữ liệu trùng. |
+| Giữ lịch sử địa chỉ khách hàng. | 223 khách đổi địa chỉ, `dim_customer` lưu 96.326 phiên bản. |
+| Chạy theo lịch. | Airflow backfill từ tháng 1 đến tháng 10/2018, không task nào lỗi. |
 
-**Độ trễ giao hàng và điểm đánh giá**
+### Độ trễ giao hàng và điểm đánh giá
 
 | Giao hàng so với ngày hẹn | Số đơn | Điểm TB | Tỷ lệ 1–2 sao |
 |---|---:|---:|---:|
@@ -65,7 +65,7 @@ Pipeline xử lý theo lô, biến dữ liệu thô hằng tháng của một s�
 | Trễ 4–7 ngày | 1.749 | 2,10 | 67,6% |
 | Trễ từ 8 ngày | 2.780 | 1,70 | 79,2% |
 
-Đơn giao đúng hẹn được trung bình trên 4 sao. Từ trễ 4 ngày trở lên, phần lớn đánh giá chỉ 1–2 sao.
+Đơn giao đúng hẹn được trung bình trên 4 sao. Từ trễ 4 ngày, phần lớn đánh giá chỉ còn 1–2 sao.
 
 <img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
 
@@ -105,20 +105,18 @@ Pipeline xử lý theo lô, biến dữ liệu thô hằng tháng của một s�
 
 | Lớp | Nội dung | Cách ghi |
 |---|---|---|
-| **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
-| **Silver** | 8 bảng đã ép kiểu, khử trùng lặp; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
-| **Gold** | Star schema và các mart bên dưới | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
-| **Ops** | `pipeline_runs` (mỗi lần chạy một dòng), `dq_results` (mỗi kiểm tra một dòng) | Append |
+| Bronze | Dòng thô của từng bản trích xuất dạng chuỗi, kèm mã batch, tên file và thời điểm nạp. | Append, phân vùng theo batch. |
+| Silver | 8 bảng đã ép kiểu và khử trùng lặp. Dòng vi phạm lỗi nặng vào `silver/_quarantine`. | `MERGE` theo khóa nghiệp vụ. |
+| Gold | Star schema và các mart. | Fact dùng `MERGE` trên các tháng bị chạm, mart tháng dùng `replaceWhere`. |
+| Ops | `pipeline_runs` ghi mỗi lần chạy một dòng, `dq_results` ghi mỗi kiểm tra một dòng. | Append. |
 
-Các bảng Gold chính:
-
-| Bảng | Mỗi dòng là | Khóa |
+| Bảng Gold | Mỗi dòng là | Khóa |
 |---|---|---|
-| `fact_orders` | một đơn hàng | `order_id`, phân vùng theo `order_month` |
-| `fact_order_items` | một dòng sản phẩm trong đơn | `order_id`, `order_item_id` |
-| `dim_customer` | một phiên bản địa chỉ của khách (SCD Type 2) | `customer_key` |
-| `dim_product`, `dim_seller`, `dim_date` | sản phẩm, người bán, ngày | `product_key`, `seller_key`, `date_key` |
-| 9 mart | tháng, bang, danh mục, phân khúc, cohort... | dashboard và MongoDB dùng |
+| `fact_orders` | Một đơn hàng | `order_id`, phân vùng theo `order_month` |
+| `fact_order_items` | Một dòng sản phẩm trong đơn | `order_id`, `order_item_id` |
+| `dim_customer` | Một phiên bản địa chỉ của khách | `customer_key` |
+| `dim_product`, `dim_seller`, `dim_date` | Sản phẩm, người bán, ngày | `product_key`, `seller_key`, `date_key` |
+| 9 mart | Tháng, bang, danh mục, phân khúc hoặc cohort | Dashboard và MongoDB đọc |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -174,13 +172,11 @@ erDiagram
 
 ## Quyết định thiết kế
 
-| Quyết định | Lý do |
-|---|---|
-| Delta Lake `MERGE` theo khóa nghiệp vụ | Đơn hàng được gửi lại khi thay đổi; `MERGE` cập nhật thay vì nhân đôi |
-| Gold chỉ tính lại các đơn và tháng bị ảnh hưởng | Mỗi lần nạp chỉ chạm khoảng 10 nghìn đơn; với deletion vectors, `MERGE` chỉ ghi các dòng thay đổi thay vì cả phân vùng |
-| `customer_unique_id` + SCD Type 2 theo địa chỉ | Olist tạo `customer_id` mới cho mỗi đơn; fact nối với địa chỉ có hiệu lực vào ngày đặt hàng |
-| Quarantine thay vì dừng hoặc bỏ dòng | Lần nạp vẫn tiếp tục, dòng bị loại được giữ kèm quy tắc vi phạm để sửa và nạp lại |
-| Xử lý theo lô hằng tháng, Spark local mode | Dữ liệu đến theo file hằng tháng và 100 nghìn đơn chạy vừa một máy; `config/hdfs.yaml` chạy cùng code trên HDFS với Hive metastore |
+- **Delta `MERGE` theo khóa nghiệp vụ:** Đơn hàng được gửi lại khi thay đổi. `MERGE` cập nhật đơn thay vì tạo bản trùng.
+- **Gold tăng dần:** Mỗi lần nạp chạm khoảng 10 nghìn đơn. Gold chỉ tính lại các đơn đó và tháng của chúng, deletion vectors giúp `MERGE` chỉ ghi các dòng thay đổi.
+- **SCD Type 2 theo địa chỉ khách hàng:** Olist tạo `customer_id` mới cho mỗi đơn. Fact nối với địa chỉ có hiệu lực vào ngày đặt hàng.
+- **Quarantine thay vì dừng pipeline:** Lần nạp vẫn tiếp tục, mỗi dòng bị loại được lưu kèm quy tắc vi phạm để sửa và nạp lại.
+- **Spark trên một máy:** 100 nghìn đơn chạy vừa một máy. `config/hdfs.yaml` chạy cùng code trên HDFS với Hive metastore.
 
 ## Chạy nhanh
 
@@ -192,11 +188,11 @@ cd global-ecommerce-lakehouse
 docker compose up --build
 ```
 
-Lệnh này tải dữ liệu, nạp đủ 11 tháng (khoảng 15 phút), đưa các mart sang MongoDB và mở dashboard tại **http://localhost:8501**. Dừng bằng `Ctrl+C`, sau đó `docker compose down`.
+Lệnh này tải dữ liệu, nạp đủ 11 tháng trong khoảng 15 phút, đưa các mart sang MongoDB và mở dashboard tại **http://localhost:8501**. Để dừng, nhấn `Ctrl+C` rồi chạy `docker compose down`.
 
 ## Cách chạy từng phần
 
-Cài đặt cục bộ (Python 3.10/3.11 và Java 17+):
+Cài đặt cục bộ cần Python 3.10 hoặc 3.11 và Java 17 trở lên.
 
 ```bash
 python -m venv .venv
@@ -204,27 +200,27 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 make install                     # hoặc: pip install -r requirements.txt -e ".[dev]"
 ```
 
-| Phần | Lệnh | Kết quả |
+| Bước | Lệnh | Kết quả |
 |---|---|---|
-| 1. Chuẩn bị dữ liệu | `python scripts/prepare_olist.py` | Tải Olist (~64 MB), tạo `data/batches/2017_12` … `2018_10` |
-| 2. Nạp một tháng | `python -m lakehouse run --batch data/batches/2018_01` | Bronze → Silver → Gold trong `lakehouse/`, in số dòng và thời gian |
-| 3. Nạp tất cả | `python -m lakehouse run --batch data/batches/*` | Nạp lần lượt; tháng đã nạp được bỏ qua |
-| 4. Lịch sử bảng | `python -m lakehouse history --table fact_orders` | Mỗi lần nạp một phiên bản Delta, kèm số liệu `MERGE` |
-| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | So trạng thái đơn lúc đầu và hiện tại |
-| 6. Dashboard | `streamlit run dashboard/app.py` | http://localhost:8501 |
-| 7. MongoDB | `docker compose up -d mongo` rồi `python -m lakehouse export-mongo` | 9 collection trong database `ecommerce` |
-| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | http://localhost:8080, DAG hằng tháng có backfill |
-| 9. Test / lint | `make test` · `make lint` | pytest (khoảng 5 phút) · ruff |
-| 10. Benchmark | `make benchmark` | Số dòng ghi và thời gian mỗi lần nạp |
+| 1. Chuẩn bị dữ liệu | `python scripts/prepare_olist.py` | Tải Olist (64 MB) và tạo 11 thư mục tháng trong `data/batches/`. |
+| 2. Nạp một tháng | `python -m lakehouse run --batch data/batches/2018_01` | Chạy Bronze, Silver, Gold vào `lakehouse/` và in số dòng, thời gian. |
+| 3. Nạp tất cả | `python -m lakehouse run --batch data/batches/*` | Nạp lần lượt các tháng, bỏ qua tháng đã nạp. |
+| 4. Lịch sử bảng | `python -m lakehouse history --table fact_orders` | Hiện mỗi lần nạp một phiên bản Delta, kèm số liệu `MERGE`. |
+| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | So trạng thái đơn ở phiên bản cũ với hiện tại. |
+| 6. Dashboard | `streamlit run dashboard/app.py` | Mở dashboard tại http://localhost:8501. |
+| 7. MongoDB | `docker compose up -d mongo`, rồi `python -m lakehouse export-mongo` | Ghi 9 collection vào database `ecommerce`. |
+| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | Mở Airflow tại http://localhost:8080 và backfill DAG hằng tháng. |
+| 9. Test và lint | `make test`, `make lint` | Chạy pytest trong khoảng 5 phút, rồi ruff. |
+| 10. Benchmark | `make benchmark` | Báo số dòng ghi và thời gian mỗi lần nạp. |
 
 <details>
 <summary><b>Tùy chọn khác</b></summary>
 
-- `--force` nạp lại một batch đã xong; `--full-refresh` bắt đầu lại từ bảng rỗng.
-- Trên PowerShell, liệt kê từng thư mục batch thay vì dùng `*`.
-- Đăng nhập Airflow: user `admin`, mật khẩu in trong log dạng `Login with username: admin  password: ...`. Xóa thư mục `lakehouse/` trước nếu muốn xem DAG nạp từ đầu.
-- Cấu hình nằm trong `config/local.yaml`. Các biến `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, `MONGO_ENABLED` ghi đè file này.
-- Công cụ BI: khi có HDFS ở `localhost:9000`, chạy với `--config config/hdfs.yaml` (đăng ký bảng Gold vào Hive metastore), rồi `python scripts/start_thrift_server.py` và kết nối Power BI hoặc DBeaver tới `localhost:10001`.
+- **Nạp lại một tháng:** `--force` nạp lại batch đã xong, `--full-refresh` bắt đầu từ bảng rỗng.
+- **PowerShell:** Liệt kê từng thư mục batch thay vì dùng `*`.
+- **Đăng nhập Airflow:** User là `admin`, mật khẩu in trong log của container. Xóa `lakehouse/` trước nếu muốn xem DAG nạp từ đầu.
+- **Cấu hình:** Sửa `config/local.yaml`. Các biến `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, `MONGO_ENABLED` ghi đè file này.
+- **Công cụ BI:** Khi có HDFS ở `localhost:9000`, chạy với `--config config/hdfs.yaml`, mở `python scripts/start_thrift_server.py` và kết nối Power BI hoặc DBeaver tới `localhost:10001`.
 
 </details>
 
@@ -237,13 +233,12 @@ make install                     # hoặc: pip install -r requirements.txt -e ".
 
 ## Kiểm thử
 
-16 test pytest (`make test`), chạy cùng lint ở mỗi lần push bằng [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml):
+`make test` chạy 16 test pytest. [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml) chạy chúng cùng lint ở mỗi lần push.
 
-- **Silver và chất lượng:** ép kiểu, giữ số 0 đầu mã bưu chính, dòng cuối thắng khi trùng khóa, lỗi nặng vào quarantine còn cảnh báo chỉ đếm
-- **Gold:** các phiên bản SCD Type 2, khóa khách hàng đúng thời điểm trong fact, phân khúc RFM, cohort
-- **End to end:** nạp lần đầu rồi nạp tăng dần có cập nhật muộn và một dòng lỗi; Gold tăng dần trùng khớp với dựng lại toàn bộ; nạp lại bằng `--force` không tạo dữ liệu trùng
-- **Khác:** dựng lại dữ liệu nguồn theo tháng, tài liệu MongoDB
-- **CI trên dữ liệu thật:** tải Olist và nạp 3 bản trích xuất ở mỗi lần push
+- **Silver và chất lượng:** Ép kiểu, mã bưu chính giữ số 0 đầu, khóa trùng, phân biệt quarantine và cảnh báo.
+- **Gold:** Các phiên bản SCD Type 2, khóa khách hàng đúng thời điểm, phân khúc RFM, cohort.
+- **End to end:** Nạp lần đầu, rồi nạp một batch có cập nhật muộn và một dòng lỗi. Gold tăng dần phải khớp với dựng lại toàn bộ, `--force` không được tạo dữ liệu trùng.
+- **Dữ liệu thật trong CI:** Mỗi lần push đều tải Olist và nạp 3 bản trích xuất.
 
 ## Cấu trúc dự án
 
@@ -282,10 +277,11 @@ global-ecommerce-lakehouse/
 
 ## Hạn chế và hướng phát triển
 
-- Chạy trên một máy (Spark local mode); bước tiếp theo là chạy trên cluster hoặc dịch vụ Spark có quản lý.
-- Các mart toàn thời gian (RFM, cohort, người bán) vẫn tính lại ở mỗi lần nạp; có thể cập nhật tăng dần như mart theo tháng.
-- Các bản trích xuất tháng được dựng lại từ một snapshot, nên trạng thái trung gian của đơn được suy ra từ các mốc thời gian.
+- **Một máy:** Spark chạy ở local mode. Bước tiếp theo là cluster hoặc dịch vụ Spark có quản lý.
+- **Mart toàn thời gian:** Các mart RFM, cohort và người bán tính lại ở mỗi lần nạp. Có thể cập nhật tăng dần như mart theo tháng.
+- **Nguồn dựng lại:** Các bản trích xuất tháng lấy từ một snapshot, nên trạng thái trung gian của đơn được suy ra từ các mốc thời gian.
 
 ## Giấy phép
 
-Mã nguồn: [MIT](LICENSE). Dữ liệu: [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), được tải khi chạy; `dashboard/snapshot` giữ bản sao 3 MB của bảng Gold cho bản demo online.
+- **Mã nguồn:** [MIT](LICENSE).
+- **Dữ liệu:** [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), được tải khi chạy. `dashboard/snapshot` giữ bản sao 3 MB của bảng Gold cho bản demo online.

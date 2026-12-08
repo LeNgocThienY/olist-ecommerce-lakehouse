@@ -1,6 +1,6 @@
 # Olist E-commerce Lakehouse
 
-A batch pipeline that turns monthly raw exports of a Brazilian marketplace (100k real orders) into a tested star schema for sales, delivery and customer analysis.
+A monthly batch pipeline that loads 100k real orders from a Brazilian marketplace into a tested star schema for sales and delivery analysis.
 
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -29,33 +29,33 @@ A batch pipeline that turns monthly raw exports of a Brazilian marketplace (100k
 
 ## Problem
 
-[Olist](https://github.com/olist/work-at-olist-data) is a Brazilian marketplace. Its public dataset has about 100k orders (2016–2018) in 8 tables. Here it is replayed as **11 monthly extracts**, the way a source system would deliver it.
+[Olist](https://github.com/olist/work-at-olist-data) publishes about 100k orders from 2016 to 2018 in 8 tables. This project replays them as 11 monthly extracts and loads each extract as it arrives.
 
-- **Source:** 8 CSV files per month (orders, items, payments, reviews, customers, products, sellers, categories)
-- **Consumers:** a sales and delivery dashboard, analysts using SQL/BI tools, and applications reading MongoDB
-- **Goal:** load each month as it arrives and keep the analytics tables correct while the source data keeps changing
+- **Source:** 8 CSV files per month, covering orders, items, payments, reviews, customers, products, sellers, and categories.
+- **Consumers:** A Streamlit dashboard, SQL and BI tools, and applications that read MongoDB.
+- **Goal:** Keep the analytics tables correct while the source data keeps changing.
 
-| How the source behaves | How the pipeline handles it |
+| Source behavior | Pipeline response |
 |---|---|
-| An order changes status for weeks, and its review arrives after delivery | Delta `MERGE` updates the order in place; Gold recomputes only the orders and months involved |
-| The same person gets a new customer id on every order, and can move | Customers are keyed by `customer_unique_id`, with address history kept as SCD Type 2 |
-| Some rows break business rules (missing category, payments that do not add up) | 20 row rules: errors go to a quarantine table with the failed rule, warnings are logged |
+| Orders change status for weeks, and reviews arrive after delivery. | Delta `MERGE` updates each order in place, and Gold recomputes only the affected months. |
+| Each order gets a new customer ID, and customers can move. | Customers are keyed by `customer_unique_id`, and address history is kept as SCD Type 2. |
+| Some rows break business rules. | 20 row rules send errors to a quarantine table and log warnings. |
 
 ## Results
 
-**Pipeline**
+### Pipeline
 
-| What the pipeline does | Evidence |
+| Capability | Evidence |
 |---|---|
-| Loads every monthly extract | 11 / 11 loads succeeded, 99,441 orders |
-| Keeps bad rows out of analytics | 20 rules on every row; warnings logged (e.g. 610 products without a category) |
-| Keeps the star schema consistent | 14 / 14 integrity checks pass after each load: row counts, unique keys, no orphan keys |
-| Rewrites only what changed | Last load: 7 orders changed, 7 fact rows written |
-| Makes re-runs safe | A finished month is skipped; `--force` reloads it without duplicates |
-| Keeps customer address history | 223 customers moved; 96,326 versions in `dim_customer` (SCD Type 2) |
-| Runs on a schedule | Airflow backfill Jan to Oct 2018: 10 / 10 months, no failed task |
+| Loads every monthly extract. | 11 of 11 loads succeeded, with 99,441 orders in total. |
+| Keeps bad rows out of analytics. | Every row passes 20 rules. Warnings are logged, for example 610 products without a category. |
+| Keeps the star schema consistent. | All 14 integrity checks pass after each load. |
+| Rewrites only what changed. | The last load changed 7 orders and wrote 7 fact rows. |
+| Makes reruns safe. | Finished months are skipped, and `--force` reloads a month without duplicates. |
+| Keeps customer address history. | 223 customers moved, and `dim_customer` holds 96,326 versions. |
+| Runs on a schedule. | The Airflow backfill loaded January to October 2018 with no failed task. |
 
-**Delivery delay vs review score**
+### Delivery delay and review score
 
 | Delivery vs promised date | Orders | Avg review | 1–2 star reviews |
 |---|---:|---:|---:|
@@ -65,7 +65,7 @@ A batch pipeline that turns monthly raw exports of a Brazilian marketplace (100k
 | 4–7 days late | 1,749 | 2.10 | 67.6% |
 | 8+ days late | 2,780 | 1.70 | 79.2% |
 
-Orders delivered on time average above 4 stars. From 4 days late, most reviews are 1 or 2 stars.
+On-time orders average above 4 stars. From 4 days late, most reviews drop to 1 or 2 stars.
 
 <img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
 
@@ -105,20 +105,18 @@ Orders delivered on time average above 4 stars. From 4 days late, most reviews a
 
 | Layer | Content | Write mode |
 |---|---|---|
-| **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
-| **Silver** | 8 typed, de-duplicated tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
-| **Gold** | Star schema and marts below | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
-| **Ops** | `pipeline_runs` (one row per run), `dq_results` (one row per check) | Append |
+| Bronze | Raw rows of each extract as strings, with batch ID, source file, and load time. | Append, partitioned by batch. |
+| Silver | 8 typed and de-duplicated tables. Rows that fail an error rule go to `silver/_quarantine`. | `MERGE` on business keys. |
+| Gold | Star schema and marts. | `MERGE` on the touched months for facts, `replaceWhere` for monthly marts. |
+| Ops | `pipeline_runs` with one row per run, and `dq_results` with one row per check. | Append. |
 
-Main Gold tables:
-
-| Table | Grain (one row per) | Key |
+| Gold table | One row per | Key |
 |---|---|---|
-| `fact_orders` | order | `order_id`, partitioned by `order_month` |
-| `fact_order_items` | order line | `order_id`, `order_item_id` |
-| `dim_customer` | customer address version (SCD Type 2) | `customer_key` |
-| `dim_product`, `dim_seller`, `dim_date` | product, seller, day | `product_key`, `seller_key`, `date_key` |
-| 9 marts | month, state, category, segment, cohort... | used by the dashboard and MongoDB |
+| `fact_orders` | Order | `order_id`, partitioned by `order_month` |
+| `fact_order_items` | Order line | `order_id`, `order_item_id` |
+| `dim_customer` | Customer address version | `customer_key` |
+| `dim_product`, `dim_seller`, `dim_date` | Product, seller, day | `product_key`, `seller_key`, `date_key` |
+| 9 marts | Month, state, category, segment, or cohort | Read by the dashboard and MongoDB |
 
 <details>
 <summary><b>Star schema</b></summary>
@@ -174,17 +172,15 @@ erDiagram
 
 ## Design decisions
 
-| Decision | Reason |
-|---|---|
-| Delta Lake `MERGE` on business keys | Orders are sent again when they change; `MERGE` updates them instead of duplicating them |
-| Recompute Gold only for affected orders and months | A monthly load touches about 10k orders; with deletion vectors a `MERGE` writes only the changed rows, not whole partitions |
-| `customer_unique_id` + SCD Type 2 on address | Olist creates a new `customer_id` per order; facts join to the address valid on the order date |
-| Quarantine instead of failing or dropping | The load continues, and each rejected row is kept with the rule it broke so it can be fixed and reloaded |
-| Monthly batch, Spark local mode | Data arrives as monthly files and 100k orders fit on one machine; `config/hdfs.yaml` runs the same code on HDFS with a Hive metastore |
+- **Delta `MERGE` on business keys:** Orders are sent again when they change. `MERGE` updates them instead of adding duplicates.
+- **Incremental Gold:** A monthly load touches about 10k orders. Gold recomputes only those orders and their months, and deletion vectors let `MERGE` write only the changed rows.
+- **SCD Type 2 on customer address:** Olist creates a new `customer_id` for every order. Facts join to the address that was valid on the order date.
+- **Quarantine instead of failure:** The load continues, and each rejected row is stored with the rule it broke so it can be fixed and reloaded.
+- **Single-machine Spark:** 100k orders fit on one machine. `config/hdfs.yaml` runs the same code on HDFS with a Hive metastore.
 
 ## Quick start
 
-Requires only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+You only need [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 git clone https://github.com/LeNgocThienY/global-ecommerce-lakehouse.git
@@ -192,11 +188,11 @@ cd global-ecommerce-lakehouse
 docker compose up --build
 ```
 
-This downloads the data, loads all 11 months (about 15 minutes), publishes the marts to MongoDB and opens the dashboard on **http://localhost:8501**. Stop with `Ctrl+C`, then `docker compose down`.
+This downloads the data, loads all 11 months in about 15 minutes, publishes the marts to MongoDB, and starts the dashboard at **http://localhost:8501**. To stop, press `Ctrl+C`, then run `docker compose down`.
 
 ## How to run each part
 
-Local setup (Python 3.10/3.11 and Java 17+):
+Local setup needs Python 3.10 or 3.11 and Java 17 or later.
 
 ```bash
 python -m venv .venv
@@ -204,27 +200,27 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 make install                     # or: pip install -r requirements.txt -e ".[dev]"
 ```
 
-| Part | Command | Result |
+| Step | Command | Result |
 |---|---|---|
-| 1. Prepare data | `python scripts/prepare_olist.py` | Downloads Olist (~64 MB) and writes `data/batches/2017_12` … `2018_10` |
-| 2. Load one month | `python -m lakehouse run --batch data/batches/2018_01` | Bronze → Silver → Gold in `lakehouse/`, prints rows and timings |
-| 3. Load all months | `python -m lakehouse run --batch data/batches/*` | Loads in order; finished months are skipped |
-| 4. Table history | `python -m lakehouse history --table fact_orders` | One Delta version per load, with `MERGE` metrics |
-| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | Order statuses then vs now |
-| 6. Dashboard | `streamlit run dashboard/app.py` | http://localhost:8501 |
-| 7. MongoDB | `docker compose up -d mongo` then `python -m lakehouse export-mongo` | 9 collections in the `ecommerce` database |
-| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | http://localhost:8080, monthly DAG with backfill |
-| 9. Tests / lint | `make test` · `make lint` | pytest (about 5 minutes) · ruff |
-| 10. Benchmark | `make benchmark` | Rows written and time per load |
+| 1. Prepare data | `python scripts/prepare_olist.py` | Downloads Olist (64 MB) and writes 11 monthly folders to `data/batches/`. |
+| 2. Load one month | `python -m lakehouse run --batch data/batches/2018_01` | Runs Bronze, Silver, and Gold into `lakehouse/` and prints rows and timings. |
+| 3. Load all months | `python -m lakehouse run --batch data/batches/*` | Loads the months in order and skips finished ones. |
+| 4. Table history | `python -m lakehouse history --table fact_orders` | Shows one Delta version per load, with `MERGE` metrics. |
+| 5. Time travel | `python -m lakehouse time-travel --table silver_orders --version 0` | Compares order statuses in an old version with the latest. |
+| 6. Dashboard | `streamlit run dashboard/app.py` | Opens the dashboard at http://localhost:8501. |
+| 7. MongoDB | `docker compose up -d mongo`, then `python -m lakehouse export-mongo` | Writes 9 collections to the `ecommerce` database. |
+| 8. Airflow | `docker compose --profile airflow up --build airflow mongo` | Opens Airflow at http://localhost:8080 and backfills the monthly DAG. |
+| 9. Tests and lint | `make test`, `make lint` | Runs pytest in about 5 minutes, then ruff. |
+| 10. Benchmark | `make benchmark` | Reports rows written and time per load. |
 
 <details>
 <summary><b>More options</b></summary>
 
-- `--force` reloads a finished batch; `--full-refresh` starts from empty tables.
-- In PowerShell, list batch folders one by one instead of using `*`.
-- Airflow login: user `admin`, password printed in the log as `Login with username: admin  password: ...`. Delete `lakehouse/` first to watch the DAG load from scratch.
-- Settings are in `config/local.yaml`. `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI` and `MONGO_ENABLED` override the file.
-- BI tools: with HDFS on `localhost:9000`, run with `--config config/hdfs.yaml` (registers the Gold tables in a Hive metastore), then `python scripts/start_thrift_server.py` and connect Power BI or DBeaver to `localhost:10001`.
+- **Reload a month:** `--force` reloads a finished batch, and `--full-refresh` starts from empty tables.
+- **PowerShell:** List the batch folders one by one instead of using `*`.
+- **Airflow login:** The user is `admin`, and the password is printed in the container log. Delete `lakehouse/` first to watch the DAG load from scratch.
+- **Settings:** Edit `config/local.yaml`. `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, and `MONGO_ENABLED` override it.
+- **BI tools:** With HDFS on `localhost:9000`, run with `--config config/hdfs.yaml`, start `python scripts/start_thrift_server.py`, and connect Power BI or DBeaver to `localhost:10001`.
 
 </details>
 
@@ -237,13 +233,12 @@ make install                     # or: pip install -r requirements.txt -e ".[dev
 
 ## Testing
 
-16 pytest tests (`make test`), run with lint on every push by [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml):
+`make test` runs 16 pytest tests. [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml) runs them with lint on every push.
 
-- **Silver and quality:** typing, leading zeros in zip codes, last row wins for a duplicated key, errors quarantined and warnings only counted
-- **Gold:** SCD Type 2 versions, point-in-time customer key on facts, RFM segments, cohort retention
-- **End to end:** initial load then an incremental batch with late updates and a bad row; incremental Gold equals a full rebuild; `--force` re-run without duplicates
-- **Other:** monthly replay of the source data, MongoDB documents
-- **CI on real data:** downloads Olist and loads 3 extracts on every push
+- **Silver and quality:** Typing, zip codes with leading zeros, duplicate keys, and quarantine versus warnings.
+- **Gold:** SCD Type 2 versions, point-in-time customer keys, RFM segments, and cohort retention.
+- **End to end:** An initial load, then a batch with late updates and a bad row. Incremental Gold must match a full rebuild, and `--force` must not create duplicates.
+- **Real data in CI:** Each push downloads Olist and loads 3 extracts.
 
 ## Project structure
 
@@ -282,10 +277,11 @@ global-ecommerce-lakehouse/
 
 ## Limitations and next steps
 
-- Runs on a single machine (Spark local mode); the next step is a cluster or a managed Spark service.
-- All-time marts (RFM, cohorts, sellers) are rebuilt on every load; they could be updated incrementally like the monthly marts.
-- Monthly extracts are replayed from one snapshot, so intermediate order statuses are reconstructed from timestamps.
+- **Single machine:** Spark runs in local mode. The next step is a cluster or a managed Spark service.
+- **All-time marts:** RFM, cohort, and seller marts are rebuilt on every load. They could be updated incrementally like the monthly marts.
+- **Replayed source:** The monthly extracts come from one snapshot, so intermediate order statuses are inferred from timestamps.
 
 ## License
 
-Code: [MIT](LICENSE). Data: [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded at run time; `dashboard/snapshot` keeps a 3 MB copy of the Gold tables for the online demo.
+- **Code:** [MIT](LICENSE).
+- **Data:** [Olist Brazilian E-commerce Public Dataset](https://github.com/olist/work-at-olist-data), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), downloaded at run time. `dashboard/snapshot` keeps a 3 MB copy of the Gold tables for the online demo.
