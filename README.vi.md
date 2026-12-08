@@ -1,7 +1,6 @@
 # Olist E-commerce Lakehouse
 
-**Data lakehouse nạp tăng dần cho 100 nghìn đơn hàng thương mại điện tử thật tại Brazil**<br>
-Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có kiểm tra chất lượng dữ liệu, star schema và lịch chạy Airflow.
+Pipeline xử lý theo lô, biến dữ liệu thô hằng tháng của một sàn thương mại điện tử Brazil (100 nghìn đơn hàng thật) thành star schema đã được kiểm thử, phục vụ phân tích doanh thu, giao hàng và khách hàng.
 
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -12,53 +11,35 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-[**Dashboard trực tuyến**](https://olist-lakehouse-demo.streamlit.app) · [Chạy nhanh](#chạy-nhanh) · [English](README.md)
+[**Dashboard trực tuyến**](https://olist-lakehouse-demo.streamlit.app) · [English](README.md)
 
-<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
-
-<table>
-  <tr>
-    <td><h3>99.441</h3>đơn hàng đã nạp</td>
-    <td><h3>11</h3>lần nạp hằng tháng</td>
-    <td><h3>20</h3>quy tắc chất lượng</td>
-    <td><h3>14</h3>kiểm tra sau mỗi lần nạp</td>
-    <td><h3>16</h3>test tự động</td>
-  </tr>
-</table>
+<img src=".github/assets/architecture.png" alt="Kiến trúc" width="100%">
 
 ## Mục lục
 
 - [Bài toán](#bài-toán)
-- [Kiến trúc](#kiến-trúc)
 - [Kết quả](#kết-quả)
+- [Mô hình dữ liệu](#mô-hình-dữ-liệu)
+- [Quyết định thiết kế](#quyết-định-thiết-kế)
 - [Chạy nhanh](#chạy-nhanh)
 - [Cách chạy từng phần](#cách-chạy-từng-phần)
+- [Kiểm thử](#kiểm-thử)
 - [Cấu trúc dự án](#cấu-trúc-dự-án)
-- [Mô hình dữ liệu](#mô-hình-dữ-liệu)
-- [Hạn chế](#hạn-chế)
+- [Hạn chế và hướng phát triển](#hạn-chế-và-hướng-phát-triển)
 
 ## Bài toán
 
-[Olist](https://github.com/olist/work-at-olist-data) là một sàn thương mại điện tử Brazil, đã công bố khoảng 100 nghìn đơn hàng thật (2016–2018) trong 8 bảng. Mục tiêu là một pipeline nhận bản trích xuất mới mỗi tháng mà mô hình phân tích vẫn luôn đúng. Dữ liệu gây khó ở ba điểm:
+[Olist](https://github.com/olist/work-at-olist-data) là một sàn thương mại điện tử Brazil. Bộ dữ liệu công khai của họ có khoảng 100 nghìn đơn hàng (2016–2018) trong 8 bảng. Ở đây dữ liệu được dựng lại thành **11 bản trích xuất hằng tháng**, giống cách một hệ thống nguồn gửi dữ liệu.
 
-| Khó khăn trong dữ liệu | Cách pipeline xử lý |
+- **Nguồn:** 8 file CSV mỗi tháng (đơn hàng, sản phẩm trong đơn, thanh toán, đánh giá, khách hàng, sản phẩm, người bán, danh mục)
+- **Người dùng dữ liệu:** dashboard doanh thu và giao hàng, nhà phân tích dùng SQL/BI, ứng dụng đọc MongoDB
+- **Mục tiêu:** nạp mỗi tháng khi dữ liệu đến và giữ các bảng phân tích luôn đúng dù dữ liệu nguồn liên tục thay đổi
+
+| Đặc điểm của dữ liệu nguồn | Cách pipeline xử lý |
 |---|---|
-| Đơn hàng đổi trạng thái trong nhiều tuần, đánh giá đến sau khi giao | Delta `MERGE` cập nhật đơn tại chỗ, Gold chỉ ghi lại những tháng chứa đơn đó |
+| Đơn hàng đổi trạng thái trong nhiều tuần, đánh giá đến sau khi giao | Delta `MERGE` cập nhật đơn tại chỗ; Gold chỉ tính lại các đơn và tháng liên quan |
 | Cùng một người nhận mã khách hàng mới ở mỗi đơn, và có thể đổi địa chỉ | Khách hàng định danh bằng `customer_unique_id`, lịch sử địa chỉ lưu theo SCD Type 2 |
 | Một số dòng vi phạm quy tắc nghiệp vụ (thiếu danh mục, thanh toán không khớp) | 20 quy tắc: lỗi nặng đưa vào bảng quarantine kèm quy tắc bị vi phạm, cảnh báo được ghi log |
-
-## Kiến trúc
-
-<img src=".github/assets/architecture.png" alt="Kiến trúc" width="100%">
-
-| Công cụ | Vai trò |
-|---|---|
-| **PySpark + Delta Lake** | Bảng ACID trên file, `MERGE` để cập nhật, time travel để xem phiên bản cũ |
-| **Apache Airflow** | Lịch chạy hằng tháng, backfill các tháng trước, tự chạy lại khi lỗi |
-| **Streamlit** | Dashboard đọc trực tiếp bảng Gold (qua delta-rs, không cần Spark) |
-| **MongoDB** | Đưa các mart thành collection cho ứng dụng dùng |
-| **Docker Compose** | Khởi động toàn bộ hệ thống bằng một lệnh |
-| **pytest + GitHub Actions** | Unit test và chạy end-to-end trên dữ liệu thật ở mỗi lần push |
 
 ## Kết quả
 
@@ -84,6 +65,10 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
 | Trễ 4–7 ngày | 1.749 | 2,10 | 67,6% |
 | Trễ từ 8 ngày | 2.780 | 1,70 | 79,2% |
 
+Đơn giao đúng hẹn được trung bình trên 4 sao. Từ trễ 4 ngày trở lên, phần lớn đánh giá chỉ 1–2 sao.
+
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
+
 <table>
   <tr>
     <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Doanh thu"><br><b>Doanh thu</b>: doanh thu, số đơn, bang và danh mục dẫn đầu</td>
@@ -94,6 +79,108 @@ Nạp dữ liệu hằng tháng qua các bảng Delta Bronze, Silver, Gold, có 
     <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Lần chạy pipeline"><br><b>Pipeline</b>: mỗi lần nạp một dòng, kèm số dòng và thời gian</td>
   </tr>
 </table>
+
+<details>
+<summary><b>Số dòng ghi mỗi lần nạp</b></summary>
+
+`make benchmark`, Spark local mode, 4 vCPU.
+
+| Batch | Đơn bị chạm | Tháng bị chạm | Dòng fact được ghi | Thời gian Gold |
+|---|---:|---:|---:|---:|
+| 2017_12 (lịch sử) | 45.430 | 15 | 96.664 | 39 s |
+| 2018_01 | 9.896 | 4 | 18.103 | 37 s |
+| 2018_02 | 10.119 | 6 | 17.791 | 39 s |
+| 2018_03 | 11.321 | 5 | 19.536 | 40 s |
+| 2018_04 | 10.928 | 6 | 18.903 | 41 s |
+| 2018_05 | 10.114 | 6 | 18.037 | 40 s |
+| 2018_06 | 8.705 | 5 | 15.782 | 42 s |
+| 2018_07 | 8.178 | 6 | 15.259 | 39 s |
+| 2018_08 | 9.070 | 5 | 16.303 | 40 s |
+| 2018_09 | 72 | 5 | 73 | 41 s |
+| 2018_10 | 7 | 4 | 7 | 44 s |
+
+</details>
+
+## Mô hình dữ liệu
+
+| Lớp | Nội dung | Cách ghi |
+|---|---|---|
+| **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
+| **Silver** | 8 bảng đã ép kiểu, khử trùng lặp; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
+| **Gold** | Star schema và các mart bên dưới | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
+| **Ops** | `pipeline_runs` (mỗi lần chạy một dòng), `dq_results` (mỗi kiểm tra một dòng) | Append |
+
+Các bảng Gold chính:
+
+| Bảng | Mỗi dòng là | Khóa |
+|---|---|---|
+| `fact_orders` | một đơn hàng | `order_id`, phân vùng theo `order_month` |
+| `fact_order_items` | một dòng sản phẩm trong đơn | `order_id`, `order_item_id` |
+| `dim_customer` | một phiên bản địa chỉ của khách (SCD Type 2) | `customer_key` |
+| `dim_product`, `dim_seller`, `dim_date` | sản phẩm, người bán, ngày | `product_key`, `seller_key`, `date_key` |
+| 9 mart | tháng, bang, danh mục, phân khúc, cohort... | dashboard và MongoDB dùng |
+
+<details>
+<summary><b>Star schema</b></summary>
+
+```mermaid
+erDiagram
+    fact_orders }o--|| dim_customer : "customer_key (phiên bản hiệu lực vào ngày đặt)"
+    fact_orders }o--|| dim_date : date_key
+    fact_order_items }o--|| fact_orders : order_id
+    fact_order_items }o--|| dim_product : product_key
+    fact_order_items }o--|| dim_seller : seller_key
+
+    fact_orders {
+        string order_id PK
+        date order_month "partition"
+        string order_status
+        double payment_value
+        double delivery_days
+        double delay_days
+        boolean is_late
+        double review_score
+    }
+    fact_order_items {
+        string order_id PK
+        int order_item_id PK
+        double price
+        double freight_value
+    }
+    dim_customer {
+        bigint customer_key PK
+        string customer_unique_id
+        string city
+        string state
+        date valid_from
+        date valid_to
+        boolean is_current
+    }
+    dim_product {
+        bigint product_key PK
+        string category
+    }
+    dim_seller {
+        bigint seller_key PK
+        string state
+    }
+    dim_date {
+        int date_key PK
+        date full_date
+    }
+```
+
+</details>
+
+## Quyết định thiết kế
+
+| Quyết định | Lý do |
+|---|---|
+| Delta Lake `MERGE` theo khóa nghiệp vụ | Đơn hàng được gửi lại khi thay đổi; `MERGE` cập nhật thay vì nhân đôi |
+| Gold chỉ tính lại các đơn và tháng bị ảnh hưởng | Mỗi lần nạp chỉ chạm khoảng 10 nghìn đơn; với deletion vectors, `MERGE` chỉ ghi các dòng thay đổi thay vì cả phân vùng |
+| `customer_unique_id` + SCD Type 2 theo địa chỉ | Olist tạo `customer_id` mới cho mỗi đơn; fact nối với địa chỉ có hiệu lực vào ngày đặt hàng |
+| Quarantine thay vì dừng hoặc bỏ dòng | Lần nạp vẫn tiếp tục, dòng bị loại được giữ kèm quy tắc vi phạm để sửa và nạp lại |
+| Xử lý theo lô hằng tháng, Spark local mode | Dữ liệu đến theo file hằng tháng và 100 nghìn đơn chạy vừa một máy; `config/hdfs.yaml` chạy cùng code trên HDFS với Hive metastore |
 
 ## Chạy nhanh
 
@@ -148,6 +235,16 @@ make install                     # hoặc: pip install -r requirements.txt -e ".
 
 </details>
 
+## Kiểm thử
+
+16 test pytest (`make test`), chạy cùng lint ở mỗi lần push bằng [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml):
+
+- **Silver và chất lượng:** ép kiểu, giữ số 0 đầu mã bưu chính, dòng cuối thắng khi trùng khóa, lỗi nặng vào quarantine còn cảnh báo chỉ đếm
+- **Gold:** các phiên bản SCD Type 2, khóa khách hàng đúng thời điểm trong fact, phân khúc RFM, cohort
+- **End to end:** nạp lần đầu rồi nạp tăng dần có cập nhật muộn và một dòng lỗi; Gold tăng dần trùng khớp với dựng lại toàn bộ; nạp lại bằng `--force` không tạo dữ liệu trùng
+- **Khác:** dựng lại dữ liệu nguồn theo tháng, tài liệu MongoDB
+- **CI trên dữ liệu thật:** tải Olist và nạp 3 bản trích xuất ở mỗi lần push
+
 ## Cấu trúc dự án
 
 ```text
@@ -183,93 +280,11 @@ global-ecommerce-lakehouse/
 └── .github/workflows/ci.yml   # lint, test, chạy end-to-end trên dữ liệu thật
 ```
 
-## Mô hình dữ liệu
+## Hạn chế và hướng phát triển
 
-| Lớp | Bảng | Cách ghi |
-|---|---|---|
-| **Bronze** | Dòng thô của từng bản trích xuất (dạng chuỗi), kèm `_batch_id`, `_source_file`, `_ingested_at` | Append, phân vùng theo batch |
-| **Silver** | 8 bảng đã ép kiểu; dòng vi phạm lỗi nặng vào `silver/_quarantine` | `MERGE` theo khóa nghiệp vụ |
-| **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 mart | Fact: `MERGE` trên các tháng bị chạm · mart tháng: `replaceWhere` |
-| **Ops** | `pipeline_runs`, `dq_results` | Append |
-
-<details>
-<summary><b>Star schema</b></summary>
-
-```mermaid
-erDiagram
-    fact_orders }o--|| dim_customer : "customer_key (phiên bản hiệu lực vào ngày đặt)"
-    fact_orders }o--|| dim_date : date_key
-    fact_order_items }o--|| fact_orders : order_id
-    fact_order_items }o--|| dim_product : product_key
-    fact_order_items }o--|| dim_seller : seller_key
-
-    fact_orders {
-        string order_id PK
-        date order_month "partition"
-        string order_status
-        double payment_value
-        double delivery_days
-        double delay_days
-        boolean is_late
-        double review_score
-    }
-    fact_order_items {
-        string order_id PK
-        int order_item_id PK
-        double price
-        double freight_value
-    }
-    dim_customer {
-        bigint customer_key PK
-        string customer_unique_id
-        string city
-        string state
-        date valid_from
-        date valid_to
-        boolean is_current
-    }
-    dim_product {
-        bigint product_key PK
-        string category
-    }
-    dim_seller {
-        bigint seller_key PK
-        string state
-    }
-    dim_date {
-        int date_key PK
-        date full_date
-    }
-```
-
-</details>
-
-<details>
-<summary><b>Số dòng ghi mỗi lần nạp</b></summary>
-
-`make benchmark`, Spark local mode, 4 vCPU.
-
-| Batch | Đơn bị chạm | Tháng bị chạm | Dòng fact được ghi | Thời gian Gold |
-|---|---:|---:|---:|---:|
-| 2017_12 (lịch sử) | 45.430 | 15 | 96.664 | 39 s |
-| 2018_01 | 9.896 | 4 | 18.103 | 37 s |
-| 2018_02 | 10.119 | 6 | 17.791 | 39 s |
-| 2018_03 | 11.321 | 5 | 19.536 | 40 s |
-| 2018_04 | 10.928 | 6 | 18.903 | 41 s |
-| 2018_05 | 10.114 | 6 | 18.037 | 40 s |
-| 2018_06 | 8.705 | 5 | 15.782 | 42 s |
-| 2018_07 | 8.178 | 6 | 15.259 | 39 s |
-| 2018_08 | 9.070 | 5 | 16.303 | 40 s |
-| 2018_09 | 72 | 5 | 73 | 41 s |
-| 2018_10 | 7 | 4 | 7 | 44 s |
-
-</details>
-
-## Hạn chế
-
-- Chạy trên một máy (Spark local mode).
-- Các mart toàn thời gian (RFM, cohort, người bán) vẫn tính lại ở mỗi lần nạp.
-- Các bản trích xuất tháng được dựng lại từ một snapshot, nên không có các trạng thái trung gian của đơn.
+- Chạy trên một máy (Spark local mode); bước tiếp theo là chạy trên cluster hoặc dịch vụ Spark có quản lý.
+- Các mart toàn thời gian (RFM, cohort, người bán) vẫn tính lại ở mỗi lần nạp; có thể cập nhật tăng dần như mart theo tháng.
+- Các bản trích xuất tháng được dựng lại từ một snapshot, nên trạng thái trung gian của đơn được suy ra từ các mốc thời gian.
 
 ## Giấy phép
 

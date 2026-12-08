@@ -1,7 +1,6 @@
 # Olist E-commerce Lakehouse
 
-**An incremental data lakehouse for 100k real Brazilian e-commerce orders**<br>
-Monthly loads through Bronze, Silver and Gold Delta tables, with data quality checks, a star schema and an Airflow schedule.
+A batch pipeline that turns monthly raw exports of a Brazilian marketplace (100k real orders) into a tested star schema for sales, delivery and customer analysis.
 
 [![CI](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
@@ -12,53 +11,35 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40-FF4B4B?logo=streamlit&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-[**Live dashboard**](https://olist-lakehouse-demo.streamlit.app) · [Quick start](#quick-start) · [Tiếng Việt](README.vi.md)
+[**Live dashboard**](https://olist-lakehouse-demo.streamlit.app) · [Tiếng Việt](README.vi.md)
 
-<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
-
-<table>
-  <tr>
-    <td><h3>99,441</h3>orders loaded</td>
-    <td><h3>11</h3>monthly loads</td>
-    <td><h3>20</h3>row quality rules</td>
-    <td><h3>14</h3>checks after each load</td>
-    <td><h3>16</h3>automated tests</td>
-  </tr>
-</table>
+<img src=".github/assets/architecture.png" alt="Architecture" width="100%">
 
 ## Contents
 
 - [Problem](#problem)
-- [Architecture](#architecture)
 - [Results](#results)
+- [Data model](#data-model)
+- [Design decisions](#design-decisions)
 - [Quick start](#quick-start)
 - [How to run each part](#how-to-run-each-part)
+- [Testing](#testing)
 - [Project structure](#project-structure)
-- [Data model](#data-model)
-- [Limitations](#limitations)
+- [Limitations and next steps](#limitations-and-next-steps)
 
 ## Problem
 
-[Olist](https://github.com/olist/work-at-olist-data) is a Brazilian marketplace that published about 100k real orders (2016–2018) in 8 tables. The goal is a pipeline that takes a new extract every month and keeps an analytics model correct. The data makes that harder in three ways:
+[Olist](https://github.com/olist/work-at-olist-data) is a Brazilian marketplace. Its public dataset has about 100k orders (2016–2018) in 8 tables. Here it is replayed as **11 monthly extracts**, the way a source system would deliver it.
 
-| Challenge in the data | How the pipeline handles it |
+- **Source:** 8 CSV files per month (orders, items, payments, reviews, customers, products, sellers, categories)
+- **Consumers:** a sales and delivery dashboard, analysts using SQL/BI tools, and applications reading MongoDB
+- **Goal:** load each month as it arrives and keep the analytics tables correct while the source data keeps changing
+
+| How the source behaves | How the pipeline handles it |
 |---|---|
-| An order changes status for weeks, and its review arrives after delivery | Delta `MERGE` updates the order in place, and only the months it belongs to are rewritten in Gold |
+| An order changes status for weeks, and its review arrives after delivery | Delta `MERGE` updates the order in place; Gold recomputes only the orders and months involved |
 | The same person gets a new customer id on every order, and can move | Customers are keyed by `customer_unique_id`, with address history kept as SCD Type 2 |
 | Some rows break business rules (missing category, payments that do not add up) | 20 row rules: errors go to a quarantine table with the failed rule, warnings are logged |
-
-## Architecture
-
-<img src=".github/assets/architecture.png" alt="Architecture" width="100%">
-
-| Tool | Why it is used |
-|---|---|
-| **PySpark + Delta Lake** | ACID tables on files, `MERGE` for updates, time travel to see earlier versions |
-| **Apache Airflow** | Monthly schedule, backfill of past months, retries |
-| **Streamlit** | Dashboard that reads the Gold tables directly (via delta-rs, no Spark needed) |
-| **MongoDB** | Marts published as collections for applications |
-| **Docker Compose** | The whole stack starts with one command |
-| **pytest + GitHub Actions** | Unit tests and an end-to-end load of real data on every push |
 
 ## Results
 
@@ -84,6 +65,10 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
 | 4–7 days late | 1,749 | 2.10 | 67.6% |
 | 8+ days late | 2,780 | 1.70 | 79.2% |
 
+Orders delivered on time average above 4 stars. From 4 days late, most reviews are 1 or 2 stars.
+
+<img src=".github/assets/dashboard.gif" alt="Dashboard" width="100%">
+
 <table>
   <tr>
     <td width="50%"><img src=".github/assets/dashboard-sales.png" alt="Sales"><br><b>Sales</b>: revenue, orders, top states and categories</td>
@@ -94,6 +79,108 @@ Monthly loads through Bronze, Silver and Gold Delta tables, with data quality ch
     <td width="50%"><img src=".github/assets/dashboard-pipeline.png" alt="Pipeline runs"><br><b>Pipeline</b>: one row per load, with rows and timings</td>
   </tr>
 </table>
+
+<details>
+<summary><b>Rows written per load</b></summary>
+
+`make benchmark`, Spark local mode, 4 vCPUs.
+
+| Batch | Orders touched | Months touched | Fact rows written | Gold time |
+|---|---:|---:|---:|---:|
+| 2017_12 (history) | 45,430 | 15 | 96,664 | 39 s |
+| 2018_01 | 9,896 | 4 | 18,103 | 37 s |
+| 2018_02 | 10,119 | 6 | 17,791 | 39 s |
+| 2018_03 | 11,321 | 5 | 19,536 | 40 s |
+| 2018_04 | 10,928 | 6 | 18,903 | 41 s |
+| 2018_05 | 10,114 | 6 | 18,037 | 40 s |
+| 2018_06 | 8,705 | 5 | 15,782 | 42 s |
+| 2018_07 | 8,178 | 6 | 15,259 | 39 s |
+| 2018_08 | 9,070 | 5 | 16,303 | 40 s |
+| 2018_09 | 72 | 5 | 73 | 41 s |
+| 2018_10 | 7 | 4 | 7 | 44 s |
+
+</details>
+
+## Data model
+
+| Layer | Content | Write mode |
+|---|---|---|
+| **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
+| **Silver** | 8 typed, de-duplicated tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
+| **Gold** | Star schema and marts below | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
+| **Ops** | `pipeline_runs` (one row per run), `dq_results` (one row per check) | Append |
+
+Main Gold tables:
+
+| Table | Grain (one row per) | Key |
+|---|---|---|
+| `fact_orders` | order | `order_id`, partitioned by `order_month` |
+| `fact_order_items` | order line | `order_id`, `order_item_id` |
+| `dim_customer` | customer address version (SCD Type 2) | `customer_key` |
+| `dim_product`, `dim_seller`, `dim_date` | product, seller, day | `product_key`, `seller_key`, `date_key` |
+| 9 marts | month, state, category, segment, cohort... | used by the dashboard and MongoDB |
+
+<details>
+<summary><b>Star schema</b></summary>
+
+```mermaid
+erDiagram
+    fact_orders }o--|| dim_customer : "customer_key (version valid on order date)"
+    fact_orders }o--|| dim_date : date_key
+    fact_order_items }o--|| fact_orders : order_id
+    fact_order_items }o--|| dim_product : product_key
+    fact_order_items }o--|| dim_seller : seller_key
+
+    fact_orders {
+        string order_id PK
+        date order_month "partition"
+        string order_status
+        double payment_value
+        double delivery_days
+        double delay_days
+        boolean is_late
+        double review_score
+    }
+    fact_order_items {
+        string order_id PK
+        int order_item_id PK
+        double price
+        double freight_value
+    }
+    dim_customer {
+        bigint customer_key PK
+        string customer_unique_id
+        string city
+        string state
+        date valid_from
+        date valid_to
+        boolean is_current
+    }
+    dim_product {
+        bigint product_key PK
+        string category
+    }
+    dim_seller {
+        bigint seller_key PK
+        string state
+    }
+    dim_date {
+        int date_key PK
+        date full_date
+    }
+```
+
+</details>
+
+## Design decisions
+
+| Decision | Reason |
+|---|---|
+| Delta Lake `MERGE` on business keys | Orders are sent again when they change; `MERGE` updates them instead of duplicating them |
+| Recompute Gold only for affected orders and months | A monthly load touches about 10k orders; with deletion vectors a `MERGE` writes only the changed rows, not whole partitions |
+| `customer_unique_id` + SCD Type 2 on address | Olist creates a new `customer_id` per order; facts join to the address valid on the order date |
+| Quarantine instead of failing or dropping | The load continues, and each rejected row is kept with the rule it broke so it can be fixed and reloaded |
+| Monthly batch, Spark local mode | Data arrives as monthly files and 100k orders fit on one machine; `config/hdfs.yaml` runs the same code on HDFS with a Hive metastore |
 
 ## Quick start
 
@@ -148,6 +235,16 @@ make install                     # or: pip install -r requirements.txt -e ".[dev
 
 </details>
 
+## Testing
+
+16 pytest tests (`make test`), run with lint on every push by [GitHub Actions](https://github.com/LeNgocThienY/global-ecommerce-lakehouse/actions/workflows/ci.yml):
+
+- **Silver and quality:** typing, leading zeros in zip codes, last row wins for a duplicated key, errors quarantined and warnings only counted
+- **Gold:** SCD Type 2 versions, point-in-time customer key on facts, RFM segments, cohort retention
+- **End to end:** initial load then an incremental batch with late updates and a bad row; incremental Gold equals a full rebuild; `--force` re-run without duplicates
+- **Other:** monthly replay of the source data, MongoDB documents
+- **CI on real data:** downloads Olist and loads 3 extracts on every push
+
 ## Project structure
 
 ```text
@@ -183,93 +280,11 @@ global-ecommerce-lakehouse/
 └── .github/workflows/ci.yml   # lint, tests, end-to-end run on real data
 ```
 
-## Data model
+## Limitations and next steps
 
-| Layer | Tables | Write mode |
-|---|---|---|
-| **Bronze** | Raw rows of each extract as strings, plus `_batch_id`, `_source_file`, `_ingested_at` | Append, partitioned by batch |
-| **Silver** | 8 typed tables; rows failing an error rule go to `silver/_quarantine` | `MERGE` on business keys |
-| **Gold** | `fact_orders`, `fact_order_items`, `dim_customer` (SCD2), `dim_product`, `dim_seller`, `dim_date`, 9 marts | Facts: `MERGE` on touched months · monthly marts: `replaceWhere` |
-| **Ops** | `pipeline_runs`, `dq_results` | Append |
-
-<details>
-<summary><b>Star schema</b></summary>
-
-```mermaid
-erDiagram
-    fact_orders }o--|| dim_customer : "customer_key (version valid on order date)"
-    fact_orders }o--|| dim_date : date_key
-    fact_order_items }o--|| fact_orders : order_id
-    fact_order_items }o--|| dim_product : product_key
-    fact_order_items }o--|| dim_seller : seller_key
-
-    fact_orders {
-        string order_id PK
-        date order_month "partition"
-        string order_status
-        double payment_value
-        double delivery_days
-        double delay_days
-        boolean is_late
-        double review_score
-    }
-    fact_order_items {
-        string order_id PK
-        int order_item_id PK
-        double price
-        double freight_value
-    }
-    dim_customer {
-        bigint customer_key PK
-        string customer_unique_id
-        string city
-        string state
-        date valid_from
-        date valid_to
-        boolean is_current
-    }
-    dim_product {
-        bigint product_key PK
-        string category
-    }
-    dim_seller {
-        bigint seller_key PK
-        string state
-    }
-    dim_date {
-        int date_key PK
-        date full_date
-    }
-```
-
-</details>
-
-<details>
-<summary><b>Rows written per load</b></summary>
-
-`make benchmark`, Spark local mode, 4 vCPUs.
-
-| Batch | Orders touched | Months touched | Fact rows written | Gold time |
-|---|---:|---:|---:|---:|
-| 2017_12 (history) | 45,430 | 15 | 96,664 | 39 s |
-| 2018_01 | 9,896 | 4 | 18,103 | 37 s |
-| 2018_02 | 10,119 | 6 | 17,791 | 39 s |
-| 2018_03 | 11,321 | 5 | 19,536 | 40 s |
-| 2018_04 | 10,928 | 6 | 18,903 | 41 s |
-| 2018_05 | 10,114 | 6 | 18,037 | 40 s |
-| 2018_06 | 8,705 | 5 | 15,782 | 42 s |
-| 2018_07 | 8,178 | 6 | 15,259 | 39 s |
-| 2018_08 | 9,070 | 5 | 16,303 | 40 s |
-| 2018_09 | 72 | 5 | 73 | 41 s |
-| 2018_10 | 7 | 4 | 7 | 44 s |
-
-</details>
-
-## Limitations
-
-- Runs on a single machine (Spark local mode).
-- All-time marts (RFM, cohorts, sellers) are rebuilt on every load.
-- Monthly extracts are replayed from one snapshot, so intermediate order statuses are not available.
+- Runs on a single machine (Spark local mode); the next step is a cluster or a managed Spark service.
+- All-time marts (RFM, cohorts, sellers) are rebuilt on every load; they could be updated incrementally like the monthly marts.
+- Monthly extracts are replayed from one snapshot, so intermediate order statuses are reconstructed from timestamps.
 
 ## License
 
