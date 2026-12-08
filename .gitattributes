@@ -1,3 +1,4 @@
 # Keep LF line endings on every OS: the scripts and configs run inside Linux containers
 * text=auto eol=lf
 *.png binary
+*.parquet binary

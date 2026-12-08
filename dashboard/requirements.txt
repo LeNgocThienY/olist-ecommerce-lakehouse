@@ -1,0 +1,6 @@
+# Dashboard only (Streamlit Community Cloud reads this file next to app.py); no Spark needed
+streamlit==1.40.2
+pandas==2.2.3
+pyarrow==17.0.0
+plotly==5.24.1
+deltalake==0.22.3

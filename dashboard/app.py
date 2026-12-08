@@ -14,7 +14,10 @@ import plotly.express as px
 import streamlit as st
 from deltalake import DeltaTable
 
-BASE = Path(os.getenv("LAKEHOUSE_BASE_PATH", "lakehouse"))
+# A local pipeline run wins; otherwise fall back to the committed snapshot (online demo)
+SNAPSHOT = Path(__file__).parent / "snapshot"
+_local = Path(os.getenv("LAKEHOUSE_BASE_PATH", "lakehouse"))
+BASE = _local if (_local / "gold" / "mart_overview").exists() else SNAPSHOT
 BLUE = "#1f6feb"
 
 st.set_page_config(page_title="Olist Lakehouse", layout="wide")
@@ -46,7 +49,11 @@ o = overview.iloc[0]
 st.title("Olist E-commerce Lakehouse")
 st.caption(
     f"Brazilian marketplace orders, {o.first_month:%b %Y} to {o.last_month:%b %Y} · "
-    f"Delta tables in `{BASE}`"
+    + (
+        "snapshot of the Gold tables after loading all 11 monthly extracts"
+        if BASE == SNAPSHOT
+        else f"Delta tables in `{BASE}`"
+    )
 )
 
 tab_sales, tab_delivery, tab_customers, tab_ops = st.tabs(

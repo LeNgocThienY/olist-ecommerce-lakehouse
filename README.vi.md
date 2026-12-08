@@ -8,51 +8,20 @@
 
 [English](README.md) | **Tiếng Việt**
 
-Lakehouse nạp tăng dần cho [bộ dữ liệu thương mại điện tử Olist](https://github.com/olist/work-at-olist-data) (khoảng 100 nghìn đơn hàng thật, 8 bảng nguồn, 2016–2018), xây dựng bằng PySpark và Delta Lake, lập lịch bằng Airflow.
+Pipeline dữ liệu dạng batch, biến [bộ dữ liệu thương mại điện tử Olist](https://github.com/olist/work-at-olist-data) (khoảng 100 nghìn đơn hàng thật, 8 bảng nguồn) thành một lakehouse sẵn sàng cho phân tích. Các extract hằng tháng được nạp tăng dần qua các bảng Delta Bronze, Silver, Gold bằng PySpark, được kiểm tra chất lượng, lập lịch bằng Airflow, rồi phục vụ cho dashboard Streamlit và MongoDB.
 
-## Bài toán
+**[Dashboard trực tuyến](https://olist-lakehouse-demo.streamlit.app)**
 
-Dữ liệu Olist nằm rải rác ở 8 bảng và có đủ các vấn đề của nguồn thật: mỗi đơn hàng sinh ra một customer id mới, trạng thái đơn còn thay đổi nhiều tuần sau khi đặt, đánh giá đến sau khi giao, vài trăm dòng vi phạm quy tắc nghiệp vụ, một số danh mục không có tên tiếng Anh. Nạp một lần thì dễ. Giữ cho mô hình phân tích luôn đúng khi extract hằng tháng liên tục đổ về mới là công việc thực sự.
+![Dashboard](docs/images/dashboard.gif)
 
-## Pipeline làm gì
+## Điểm nổi bật
 
-- Tái hiện snapshot thành **11 extract hằng tháng** (một lần nạp lịch sử + 10 tháng), gồm cả cập nhật trạng thái của đơn cũ và đánh giá đến muộn ([lý do và cách làm](docs/design-decisions.md#replaying-a-snapshot-as-monthly-extracts)).
-- Nạp từng extract qua các bảng Delta **Bronze → Silver → Gold** bằng `MERGE`, nên bản cập nhật thay thế dòng cũ thay vì nhân đôi.
-- Kiểm tra mọi dòng theo **20 quy tắc** với hai mức độ: `error` đưa dòng vào bảng quarantine kèm lý do, `warn` chỉ được đếm.
-- Mô hình **star schema** với hai bảng fact ở hai mức chi tiết và dimension khách hàng **SCD Type 2** theo dõi khách hàng qua các địa chỉ.
-- Tính lại Gold **tăng dần**: chỉ các đơn hàng và các tháng mà batch chạm tới, dùng deletion vectors để `MERGE` chỉ ghi các dòng thay đổi.
-- Chạy **14 kiểm tra toàn vẹn** sau mỗi lần nạp (số dòng khớp Silver, khóa duy nhất, khóa ngoại mồ côi, tính hợp lệ của SCD2, đối soát thanh toán). Lỗi mức `error` làm lần chạy thất bại.
-- **Idempotent**: batch đã nạp sẽ được bỏ qua, nên Airflow có thể retry và backfill an toàn.
-
-## Kết quả
-
-**Tăng dần và dựng lại toàn bộ.** `scripts/benchmark.py` nạp cả 11 extract hai lần với cùng mã nguồn và dữ liệu, chỉ khác `gold.mode`. Spark chế độ local, 4 vCPU.
-
-| Batch | Số đơn bị ảnh hưởng | Số tháng bị ảnh hưởng | Dòng fact phải ghi, full | Dòng fact phải ghi, incremental | Thời gian Gold, full | Thời gian Gold, incremental |
-|---|---|---|---|---|---|---|
-| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
-| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
-| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
-| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
-| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
-| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
-| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
-| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
-| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
-| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
-| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
-
-- Qua 10 lần nạp hằng tháng, Gold tăng dần **ghi ít hơn 92% số dòng fact** (139.794 so với 1.728.699). Extract cuối chỉ cập nhật 7 đơn và ghi đúng 7 dòng thay vì 212.091.
-- **Ở kích thước này nó không nhanh hơn**: khoảng 40 giây cho Gold mỗi batch so với 35 giây khi dựng lại toàn bộ. Gold mất cùng thời gian cho 7 đơn và cho 10.000 đơn, nên thời gian chủ yếu là chi phí cố định của Spark cho mỗi truy vấn chứ không phải do dữ liệu; `MERGE` với deletion vectors còn thêm việc mà ghi đè thông thường không phải làm.
-- Chi phí dựng lại toàn bộ tăng theo kích thước bảng (số dòng phải ghi tăng mỗi tháng ở bảng trên), còn chi phí tăng dần chỉ phụ thuộc vào kích thước batch.
-
-**Phát hiện từ dữ liệu** (từ các mart Gold):
-
-- **Giao trễ là nguyên nhân chính của đánh giá xấu.** Đơn giao sớm hơn dự kiến từ 7 ngày trở lên đạt trung bình 4,31 sao, 9% đánh giá 1–2 sao; đơn trễ từ 8 ngày trở lên chỉ đạt 1,70 sao, 79% đánh giá 1–2 sao.
-- **Giao hàng là vấn đề theo vùng.** Tỷ lệ giao trễ chung là 6,8%: São Paulo 4,5%, Rio de Janeiro 12,1%, Alagoas 21,4%, nơi thời gian giao trung vị là 22 ngày so với 7 ngày ở São Paulo.
-- **Gần như không ai quay lại.** 99.441 đơn đến từ 96.096 khách; chỉ 0,45% khách của một cohort đặt tiếp vào tháng sau. Khách mua lặp lại chiếm 3% số khách và 6% doanh thu, nên mart RFM chấm điểm tần suất theo số đơn lặp lại thực tế và chia khách mua một lần theo giá trị giỏ hàng và độ gần đây.
-- **Nguồn phần lớn sạch, nhưng không hoàn toàn.** Không dòng nào vi phạm quy tắc mức `error`, nhưng 610 sản phẩm không có danh mục, 312 đơn có tổng thanh toán lệch quá 1 BRL so với tiền hàng + phí vận chuyển, và 8 đơn ở trạng thái `delivered` nhưng không có ngày giao. Các dòng này được giữ lại và đếm trong `ops/dq_results`.
-- **Khách hàng có chuyển địa chỉ.** 223 khách đặt hàng từ nhiều địa chỉ, nên `dim_customer` có 96.326 phiên bản cho 96.096 khách.
+- **Nạp tăng dần.** Mỗi extract hằng tháng được gộp vào bảng Delta bằng `MERGE`: cập nhật trạng thái của đơn cũ và đánh giá đến muộn thay thế dòng cũ thay vì nhân đôi. Tầng Gold chỉ tính lại các đơn và các tháng mà batch chạm tới.
+- **Chất lượng dữ liệu.** 20 quy tắc theo dòng với hai mức độ (lỗi `error` được đưa vào bảng quarantine kèm lý do, `warn` được đếm) và 14 kiểm tra toàn vẹn trên star schema sau mỗi lần nạp.
+- **Mô hình chiều.** Bảng fact đơn hàng và dòng hàng phân vùng theo tháng, dimension khách hàng SCD Type 2 được join với đơn hàng theo ngày đặt.
+- **Idempotent và theo dõi được.** Batch đã chạy thành công sẽ được bỏ qua; mỗi lần chạy được ghi log kèm số dòng và thời gian từng tầng.
+- **Điều phối.** DAG Airflow hằng tháng backfill các extract theo thứ tự, sau đó đẩy mart sang MongoDB và gộp file bảng fact.
+- **Có kiểm thử.** 16 test pytest, trong đó có test khẳng định nạp tăng dần và dựng lại toàn bộ cho ra bảng Gold giống hệt nhau; CI chạy lint, test và nạp dữ liệu thật ở mỗi lần push.
 
 ## Kiến trúc
 
@@ -74,7 +43,8 @@ flowchart LR
     AF(["Airflow<br/>hằng tháng, catchup"]) -.-> SRC
 ```
 
-### Star schema
+<details>
+<summary>Star schema</summary>
 
 ```mermaid
 erDiagram
@@ -131,21 +101,59 @@ erDiagram
     }
 ```
 
-Các lựa chọn thiết kế (hai mức chi tiết fact, SCD2 theo địa chỉ, hash key, Gold tăng dần, mức độ quy tắc) được giải thích trong [docs/design-decisions.md](docs/design-decisions.md) (tiếng Anh).
+</details>
 
-## Dashboard
+Các lựa chọn thiết kế được giải thích trong [docs/design-decisions.md](docs/design-decisions.md) (tiếng Anh).
 
-| Doanh số | Giao hàng & đánh giá | Khách hàng | Pipeline & chất lượng dữ liệu |
-|---|---|---|---|
-| ![Sales](docs/images/dashboard_1.png) | ![Delivery](docs/images/dashboard_2.png) | ![Customers](docs/images/dashboard_3.png) | ![Ops](docs/images/dashboard_4.png) |
+## Kết quả
+
+**Tăng dần so với dựng lại toàn bộ** (`scripts/benchmark.py`, cùng mã nguồn và dữ liệu, Spark chế độ local, 4 vCPU):
+
+- Qua 10 lần nạp hằng tháng, Gold tăng dần **ghi ít hơn 92% số dòng fact** (139.794 so với 1.728.699); extract cuối cập nhật 7 đơn và ghi đúng 7 dòng thay vì 212.091.
+- Ở quy mô 100 nghìn đơn, cách này không nhanh hơn (khoảng 40 giây so với 35 giây cho Gold mỗi batch) vì chi phí cố định của Spark cho mỗi truy vấn chiếm phần lớn. Chi phí dựng lại toàn bộ tăng theo kích thước bảng, còn chi phí tăng dần theo kích thước batch.
+
+<details>
+<summary>Số liệu từng batch</summary>
+
+| Batch | Số đơn bị ảnh hưởng | Số tháng bị ảnh hưởng | Dòng fact phải ghi, full | Dòng fact phải ghi, incremental | Thời gian Gold, full | Thời gian Gold, incremental |
+|---|---|---|---|---|---|---|
+| 2017_12 | 45,430 | 15 | 96,664 | 96,664 | 35 s | 39 s |
+| 2018_01 | 9,896 | 4 | 112,141 | 18,103 | 26 s | 37 s |
+| 2018_02 | 10,119 | 6 | 126,541 | 17,791 | 30 s | 39 s |
+| 2018_03 | 11,321 | 5 | 141,969 | 19,536 | 32 s | 40 s |
+| 2018_04 | 10,928 | 6 | 156,883 | 18,903 | 33 s | 41 s |
+| 2018_05 | 10,114 | 6 | 171,681 | 18,037 | 36 s | 40 s |
+| 2018_06 | 8,705 | 5 | 184,926 | 15,782 | 34 s | 42 s |
+| 2018_07 | 8,178 | 6 | 198,310 | 15,259 | 36 s | 39 s |
+| 2018_08 | 9,070 | 5 | 212,070 | 16,303 | 36 s | 40 s |
+| 2018_09 | 72 | 5 | 212,087 | 73 | 35 s | 41 s |
+| 2018_10 | 7 | 4 | 212,091 | 7 | 48 s | 44 s |
+
+</details>
+
+**Phát hiện từ dữ liệu:**
+
+- Đơn giao trễ từ 8 ngày trở lên chỉ đạt trung bình **1,7 sao** (79% đánh giá 1–2 sao), so với 4,3 sao cho đơn giao sớm một tuần.
+- Giao trễ khác nhau theo vùng: 4,5% ở São Paulo, 12,1% ở Rio de Janeiro, 21,4% ở Alagoas.
+- 96.096 khách đặt 99.441 đơn; chỉ 3% từng đặt lại lần hai.
+
+## Công nghệ
+
+| Mảng | Công cụ |
+|---|---|
+| Xử lý | PySpark 3.5, Delta Lake 3.2 (MERGE, deletion vectors, time travel, OPTIMIZE / Z-order) |
+| Điều phối | Apache Airflow 2.10 |
+| Phục vụ | Streamlit + delta-rs, MongoDB, Spark Thrift Server (JDBC/ODBC cho công cụ BI) |
+| Chất lượng | pytest, ruff, GitHub Actions |
+| Đóng gói | Docker Compose |
 
 ## Chạy thử
 
 ### Docker
 
 ```bash
-docker compose up --build                                  # nạp mọi tháng, dashboard ở :8501
-docker compose --profile airflow up --build airflow mongo  # nạp như trên, do Airflow lập lịch, UI ở :8080
+docker compose up --build                                  # nạp mọi tháng, dashboard ở http://localhost:8501
+docker compose --profile airflow up --build airflow mongo  # nạp như trên do Airflow lập lịch, UI ở http://localhost:8080
 ```
 
 ### Máy cục bộ
@@ -160,75 +168,53 @@ make dashboard     # http://localhost:8501
 make test
 ```
 
-Nạp từng tháng:
-
-```bash
-python scripts/prepare_olist.py
-python -m lakehouse run --batch data/batches/2017_12        # nạp lịch sử
-python -m lakehouse run --batch data/batches/2018_01        # nạp tăng dần
-python -m lakehouse time-travel --table silver_orders --version 0
-```
-
-## Điều phối
-
-`airflow/dags/olist_lakehouse.py` chạy hằng tháng từ tháng 1/2018 với `catchup=True` và `max_active_runs=1`, nên Airflow backfill lần lượt từng tháng đúng như lịch chạy thật:
-
-`wait_for_extract` (file sensor) → `is_first_run` → `load_initial_extract` → `load_month` → `publish_to_mongodb` + `optimize_facts`
-
-Mỗi task retry hai lần. Vì batch idempotent nên xóa trạng thái và chạy lại bất kỳ tháng nào đều an toàn.
-
-## CLI
+Một số lệnh hữu ích:
 
 | Lệnh | Mục đích |
 |---|---|
-| `python -m lakehouse run --batch DIR [DIR ...]` | Nạp các extract theo thứ tự. `--full-refresh`, `--force` |
+| `python -m lakehouse run --batch DIR [DIR ...]` | Nạp các extract theo thứ tự (`--full-refresh`, `--force`) |
 | `python -m lakehouse history --table fact_orders` | Transaction log Delta kèm số liệu `MERGE` |
-| `python -m lakehouse time-travel --table silver_orders --version 0` | So sánh một phiên bản cũ với bản mới nhất |
+| `python -m lakehouse time-travel --table silver_orders --version 0` | So sánh một phiên bản cũ của bảng với bản mới nhất |
 | `python -m lakehouse optimize [--vacuum]` | Gộp file nhỏ và Z-order bảng fact |
 | `python -m lakehouse export-mongo` | Đẩy các mart sang MongoDB |
-| `python scripts/start_thrift_server.py` | Mở bảng Gold qua JDBC/ODBC (Power BI) |
 
-Cấu hình nằm trong `config/local.yaml`; `gold.mode: full` chuyển sang dựng lại toàn bộ. Biến môi trường `LAKEHOUSE_BASE_PATH`, `GOLD_MODE`, `MONGO_URI`, `MONGO_ENABLED` ghi đè file cấu hình.
+Cấu hình nằm trong `config/local.yaml`; `gold.mode: full` chuyển sang dựng lại toàn bộ.
 
-## Kiểm thử
+## Điều phối
 
-16 test bao phủ ép kiểu, quarantine và mức độ quy tắc, SCD2 (khởi tạo, merge, chạy lại), chỉ số fact và join theo thời điểm, RFM và cohort, việc tái hiện snapshot, và chạy end-to-end. Một test nạp cùng các batch ở chế độ incremental và full rồi khẳng định mọi bảng Gold giống hệt nhau. CI chạy lint, test và nạp dữ liệu thật ở mỗi lần push.
+![Airflow](docs/images/airflow.gif)
 
-## Giới hạn và hướng phát triển
-
-- **Quy mô.** 100 nghìn đơn vừa với một laptop, và ở kích thước này chi phí cố định của Spark cho mỗi truy vấn chiếm phần lớn thời gian chạy. Thiết kế tăng dần có lợi rõ nhất ở lượng dữ liệu phải ghi lại (xem benchmark) hơn là ở số giây; khoảng cách thời gian sẽ lớn dần theo dữ liệu.
-- **Chưa phải mọi thứ đều tăng dần.** Các mart toàn kỳ (tổng quan, người bán, RFM, cohort) và các kiểm tra toàn vẹn vẫn đọc toàn bộ fact mỗi lần chạy. Bước tiếp theo: chỉ cập nhật chúng từ các khách hàng và tháng bị ảnh hưởng.
-- **Tái hiện, không phải nguồn trực tiếp.** Extract hằng tháng được dựng lại từ một snapshot, nên lịch sử một đơn hàng chỉ có những trạng thái snapshot còn giữ (không có trạng thái trung gian, không có dòng bị xóa).
-- **Một máy.** Chạy Spark ở chế độ local. `config/hdfs.yaml` trỏ cùng mã nguồn sang HDFS; phần dựng cluster không nằm trong repository này.
+DAG chạy hằng tháng từ tháng 1/2018 với `catchup=True` và mỗi lúc một lần chạy, nên các tháng được áp dụng đúng thứ tự:
+`wait_for_extract` → `is_first_run` → `load_initial_extract` (chỉ tháng đầu) → `load_month` → `publish_to_mongodb` + `optimize_facts`.
+Mỗi task retry hai lần; xóa trạng thái và chạy lại bất kỳ tháng nào đều an toàn.
 
 ## Cấu trúc dự án
 
 ```
-├── airflow/                 # DAG + image Airflow
+├── airflow/                 # DAG và image Airflow
 ├── config/                  # Cấu hình YAML (local, HDFS)
-├── dashboard/app.py         # Streamlit, đọc Delta bằng delta-rs (không cần Spark)
-├── docs/                    # Quyết định thiết kế, ảnh chụp
-├── scripts/
-│   ├── benchmark.py         # So sánh Gold tăng dần và dựng lại toàn bộ
-│   ├── prepare_olist.py     # Tải dữ liệu + tái hiện extract hằng tháng
-│   └── start_thrift_server.py
+├── dashboard/               # App Streamlit + bản dữ liệu cho demo trực tuyến
+├── docs/                    # Quyết định thiết kế, hình ảnh
+├── scripts/                 # Tải và tái hiện dữ liệu Olist, benchmark, Thrift Server
 ├── src/lakehouse/
 │   ├── bronze.py            # Nạp dữ liệu kèm metadata batch
 │   ├── silver.py            # Ép kiểu, khử trùng lặp, khóa nghiệp vụ
-│   ├── quality.py           # Quy tắc dòng, quarantine, kiểm tra toàn vẹn Gold
-│   ├── gold/
-│   │   ├── dimensions.py    # Sản phẩm, người bán, ngày, khách hàng SCD2
-│   │   ├── facts.py         # fact_orders, fact_order_items
-│   │   ├── marts.py         # Mart theo tháng (tăng dần) và toàn kỳ
-│   │   └── customer_analytics.py
+│   ├── quality.py           # Quy tắc dòng, quarantine, kiểm tra toàn vẹn
+│   ├── gold/                # Dimension (SCD2), fact, mart, RFM và cohort
 │   ├── pipeline.py          # Điều phối lần chạy, idempotency, log
 │   └── cli.py
 └── tests/
 ```
 
+## Giới hạn
+
+- Chạy trên một máy (Spark chế độ local); `config/hdfs.yaml` trỏ cùng mã nguồn sang HDFS.
+- Các mart toàn kỳ (RFM, cohort, người bán) vẫn được dựng lại mỗi lần nạp.
+- Extract hằng tháng được tái hiện từ một snapshot nên không có các trạng thái trung gian của đơn hàng.
+
 ## Dữ liệu
 
-Olist Brazilian E-commerce Public Dataset, tải từ [olist/work-at-olist-data](https://github.com/olist/work-at-olist-data). Olist phát hành dữ liệu theo giấy phép [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); dữ liệu được tải khi chạy và không lưu trong repository này.
+Olist Brazilian E-commerce Public Dataset ([olist/work-at-olist-data](https://github.com/olist/work-at-olist-data)), phát hành theo giấy phép [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Dữ liệu được tải khi chạy; `dashboard/snapshot` chỉ giữ bản sao 3 MB của các mart Gold và log chạy để phục vụ demo trực tuyến.
 
 ## Giấy phép
 
